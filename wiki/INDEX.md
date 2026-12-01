@@ -22,8 +22,10 @@ Start here and follow only what the task needs.
 - [0006 Noncommercial license](decisions/0006-license.md)
 - [0007 Scale with the machine](decisions/0007-hardware-scaling.md): the floor is not a ceiling
 - [0008 No outside contributions yet](decisions/0008-no-outside-contributions.md)
+- [0009 Platforms](decisions/0009-platforms.md): x86-64, Linux and Windows, weak to powerful
 
 **Systems**
+- [Core](systems/core.md): arenas, handles, safety limits, platform layer
 - [Gate](systems/gate.md): what `./check` proves, and its gaps
 - [GPU device](systems/device.md): headless Vulkan device
 

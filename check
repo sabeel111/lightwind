@@ -57,14 +57,70 @@ configure tsan -DCMAKE_BUILD_TYPE=Debug -DLW_SANITIZE=thread
 configure release -DCMAKE_BUILD_TYPE=Release -DLW_LTO=ON
 for b in dev asan tsan release; do step "build $b" cmake --build "build/$b"; done
 
+for b in dev asan tsan release; do step "core test $b" "build/$b/test_core"; done
 for b in dev asan release; do step "gpu test $b" "build/$b/test_gpu"; done
 
-step "build planted bugs" cmake --build build/asan --target planted_memory planted_undefined
+# Windows: compile everything. Running it needs a Windows machine.
+windows() {
+    local out=build/windows f
+    mkdir -p "$out/include"
+    ln -sfn /usr/include/vulkan "$out/include/vulkan"
+    ln -sfn /usr/include/vk_video "$out/include/vk_video"
+    local cxx=(x86_64-w64-mingw32-g++ -std=c++20 -Wall -Wextra -Werror -fno-exceptions -fno-rtti
+        -Isrc -isystem "$out/include")
+    for f in handle memory platform_windows safety; do
+        "${cxx[@]}" -c "src/core/$f.cpp" -o "$out/$f.o" || return 1
+    done
+    "${cxx[@]}" -c src/gpu/device.cpp -o "$out/device.o" || return 1
+    "${cxx[@]}" -c src/main.cpp -o "$out/main.o" || return 1
+    # Operating system headers belong only in the platform files.
+    ! grep -nE '#include <(unistd|windows|dlfcn|sys/|pthread)' -r src --include='*.h' --include='*.cpp' |
+        grep -v 'src/core/platform_' || return 1
+}
+skipped=
+if command -v x86_64-w64-mingw32-g++ >/dev/null; then
+    windows >"$log" 2>&1 || fail "windows compile"
+    echo "ok    windows compile"
+else
+    skipped=" (SKIPPED: windows compile, install mingw-w64-gcc)"
+fi
+
+# Every GPU here must work, not only the preferred one.
+build/dev/lightwind gpus >build/gpus || fail "list gpus"
+[[ -s build/gpus ]] || fail "no gpus listed"
+while read -r gpu; do step "gpu test on $gpu" build/dev/test_gpu "$gpu" </dev/null; done <build/gpus
+
+step "build planted bugs" cmake --build build/asan --target planted_memory planted_undefined planted_arena
 step "build planted race" cmake --build build/tsan --target planted_race
 step "build planted validation" cmake --build build/dev --target planted_validation
 caught "memory error" "heap-use-after-free" build/asan/planted_memory
+caught "arena use after rewind" "use-after-poison" build/asan/planted_arena
 caught "undefined behavior" "signed integer overflow" build/asan/planted_undefined
 caught "data race" "data race" build/tsan/planted_race
 caught "validation error" "VUID-VkBufferCreateInfo-size-00912" build/dev/planted_validation
 caught "compiler warning" "unused-variable" cmake --build build/dev --target planted_warning
-echo "PASS"
+
+# Break the core on purpose, one line at a time: test_core must notice each.
+mutant() {
+    local file=$1 edit=$2 dir=build/mutant
+    rm -rf "$dir"
+    mkdir -p "$dir"
+    cp -r src tests "$dir"
+    sed -i "$edit" "$dir/src/$file"
+    ! cmp -s "src/$file" "$dir/src/$file" || fail "mutant did not change $file: $edit"
+    clang++ -std=c++20 -g -I"$dir/src" "$dir"/src/core/{handle,memory,platform_linux,safety}.cpp "$dir/tests/test_core.cpp" \
+        -o "$dir/test" -ldl -pthread >"$log" 2>&1 || fail "mutant does not compile: $edit"
+    if timeout 60 "$dir/test" >"$log" 2>&1; then fail "mutant survived: $file: $edit"; fi
+    echo "ok    killed mutant $file: $edit"
+}
+mutant core/memory.cpp 's/bytes > b->limit - used/false/'
+mutant core/memory.cpp 's/bytes > a->reserved - start/false/'
+mutant core/memory.cpp 's/& ~(align - 1)/\& ~size_t{7}/'
+mutant core/memory.cpp 's/a->budget->used.fetch_sub(a->committed.*/;/'
+mutant core/handle.cpp 's/ && p->generation\[h.index\] == h.generation//'
+mutant core/handle.cpp 's/if (p->generation\[h.index\] != 0)//'
+mutant core/safety.cpp 's/os_exit_now(watchdog_exit_code)/(void)0/'
+mutant core/safety.cpp 's/s.ram > l.ram/false/'
+mutant core/safety.cpp 's/s.temperature.gpu >= /s.temperature.gpu > /'
+mutant core/safety.cpp 's/os_sleep_until_ns(p->next_ns)/(void)0/'
+echo "PASS$skipped"

@@ -38,7 +38,10 @@ owner's consent.
 `./check` builds without warnings, runs tests, sanitizers and validation, and catches
 planted bugs. See [gate](systems/gate.md).
 
-## Phase 1: Core and agent interface
+## Phase 1: Core and agent interface (in progress)
+
+Steps 1 and 2 are done: see [core](systems/core.md). Poisoned frees, caps, timeout,
+temperature stop and device choice work; the VRAM cap waits for step 3.
 
 1. **Memory:** arenas by lifetime, hard caps, generation-checked handles, poisoned frees.
 2. **Safety:** machine probe, caps, timeout, temperature stop, device choice by option.
@@ -58,8 +61,10 @@ plugin that writes what it did not declare.
 1. Heightfield tiles, quadtree levels, crack-free edges, GPU culling.
 2. Streaming by position and direction within a fixed memory budget.
 3. Material layers from slope, height and moisture.
-4. Sky from Hillaire 2020, and a moving sun.
-5. A minimal window for the owner to look, with no editor.
+4. Offline drainage: rivers carve the heightfield, and flow and moisture are kept as
+   fields that banks, materials and plants read.
+5. Sky from Hillaire 2020, and a moving sun.
+6. A minimal window for the owner to look, with no editor.
 
 **Exit:** a scripted 10 km flight stays in budget, with no cracks, no missing tiles in
 view and no frame over twice the budget.
@@ -95,6 +100,7 @@ says whether the forest feels alive.
 
 | # | Phase | Done when |
 |---|---|---|
+| 5b | Water | Rivers and lakes follow the drainage fields, within a budget set when terrain is measured |
 | 6 | Biomes | Desert and grassland come from the same systems, with natural transitions |
 | 7 | Physics | A body walks the terrain and collides with trees |
 | 8 | Interaction and weather | Grass, wind and water respond to bodies and rain |

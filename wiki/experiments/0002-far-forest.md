@@ -21,6 +21,13 @@ Which far representation keeps a moving forest's look at the lowest cost?
 4. **Light aggregates:** one SGGX lobe and density per canopy block. The full published
    method is out: its forest takes 1.06 GB and hours to precompute.
 
+5. **Tile aggregates:** one voxel hierarchy per tile, after
+   [Chlorophyll](../../reference/chlorophyll.md), with far instances off the GPU. Measure
+   VRAM and disk per km2, and build time on the player's machine.
+
+The first four ask what a distant tree is. The fifth asks whether distant trees need to
+exist one by one, and may combine with the others.
+
 ## Method
 
 One species, then three. Compare each with a supersampled render of the full geometry

@@ -20,6 +20,11 @@ related: [decisions/0001-plugin-architecture.md, experiments/0001-forest.md, pla
 - **Not everything comes at first.** Destruction is last and can be ignored for now.
 - Also in scope, order not set: physics, object interaction, buildings that can
   be entered, and creating things in the world.
+- **Water must look very good at little compute cost**, and terrain must look real:
+  rivers that carve the land and form natural banks.
+- Modern x86 on Linux and Windows, scaling from weak to powerful machines.
+  See [0009](decisions/0009-platforms.md).
+- The core comes first; game level design comes later.
 - High fidelity and high performance together; neither is traded away silently.
 - Memory comes first: RAM layout, and how data moves between CPU and GPU.
 - **First experiment:** [one dense forest](experiments/0001-forest.md). The RTX 3050 is

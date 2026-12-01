@@ -16,6 +16,12 @@ so everything it runs must work headless.
   tsan, and release (with LTO).
 - `tests/test_gpu.cpp` runs a Slang shader and verifies every value. It runs in
   dev, asan and release with Vulkan validation, which counts as a failure if missing.
+- `tests/test_core.cpp` runs in all four builds.
+- `test_gpu` also runs in dev on every usable GPU in the machine.
+- Ten one-line mutants of the core must each make `test_core` fail.
+- The source compiles for Windows with mingw. If the compiler is missing, the final line
+  says SKIPPED.
+- Operating system headers appear only in platform files.
 - Each bug in `tests/planted/` is caught for its expected reason.
 
 ## Needs
@@ -26,9 +32,10 @@ layers, and a Vulkan 1.3 GPU.
 ## Known gaps
 
 - Leak detection is off, because GPU drivers report leaks of their own.
-- TSan covers only its planted race until we have threaded code.
+- Windows code is compiled with GCC but never run.
+- Mutants are listed by hand, and only cover the core.
 - Slang files are not format-checked. There is no CI yet.
 
 ## Measured
 
-Clean run: 23.7 s wall, on the [development machine](../hardware.md).
+Incremental run with everything: about 86 s wall, on the [development machine](../hardware.md).

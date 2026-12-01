@@ -2,6 +2,10 @@
 
 Newest first. One line per change: `- date | type | what happened, with link`.
 
+- 2026-12-01 | system | Phase 1 steps 1 and 2: [core](systems/core.md) memory, handles, safety and platform layer
+- 2026-12-01 | bug | Found before commit: an OS call outside the platform layer, and no Windows build. The [gate](systems/gate.md) now checks both
+- 2026-12-01 | decision | Accepted [platforms](decisions/0009-platforms.md); water and rivers added to the [vision](vision.md)
+- 2026-12-01 | docs | Noted [Chlorophyll](../reference/chlorophyll.md); tile aggregates join the far-forest experiment
 - 2026-12-01 | docs | Read five papers; corrected the novelty claim, costs and far-forest candidates in [research](research.md)
 - 2026-12-01 | docs | Research sweep: [references](../reference/INDEX.md), [synthesis](research.md), far-forest [experiment](experiments/0002-far-forest.md), detailed [plan](plan.md) proposed
 - 2026-12-01 | decision | Accepted [no outside contributions yet](decisions/0008-no-outside-contributions.md)

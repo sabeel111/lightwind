@@ -8,6 +8,9 @@ related: [gate.md, ../hardware.md]
 
 `src/gpu/device.h`, `src/gpu/device.cpp`.
 
+Devices without 64-bit shader integers and buffer addresses are not used. A device can
+be chosen by name.
+
 Creates a Vulkan 1.3 device without a display, and prefers a discrete GPU whatever
 order the driver lists them in. One queue supports graphics and compute. Shaders
 receive buffer addresses through push constants; there are no descriptors yet.

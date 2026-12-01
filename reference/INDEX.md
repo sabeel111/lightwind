@@ -5,6 +5,7 @@ only, no copied pages. Searched 2026-12-01. Check before relying on anything old
 
 - [BlackSpace](blackspace.md): Crimson Desert's engine
 - [Forests](forests.md): geometry, levels of detail, ray traced foliage
+- [Chlorophyll](chlorophyll.md): an independent engine with 10 million trees
 - [Terrain and ecosystems](terrain.md)
 - [Light](light.md): global illumination, shadows, sky
 - [Wind](wind.md)
