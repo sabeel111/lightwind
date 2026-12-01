@@ -2,6 +2,7 @@
 
 Newest first. One line per change: `- date | type | what happened, with link`.
 
+- 2026-12-01 | docs | Read five papers; corrected the novelty claim, costs and far-forest candidates in [research](research.md)
 - 2026-12-01 | docs | Research sweep: [references](../reference/INDEX.md), [synthesis](research.md), far-forest [experiment](experiments/0002-far-forest.md), detailed [plan](plan.md) proposed
 - 2026-12-01 | decision | Accepted [no outside contributions yet](decisions/0008-no-outside-contributions.md)
 - 2026-12-01 | decision | Accepted a [noncommercial license](decisions/0006-license.md) and [hardware scaling](decisions/0007-hardware-scaling.md)

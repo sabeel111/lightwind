@@ -66,8 +66,8 @@ view and no frame over twice the budget.
 
 ## Phase 3: One tree, then a forest
 
-1. Species recipe: modules, branches, leaves, generated offline from text and seed.
-2. Mesh clusters and levels of detail that preserve leaf area.
+1. Species recipe: extended Weber-Penn parameters in text, generated offline from a seed.
+2. Mesh clusters and leaf-preserving levels of detail, with coverage tested at each.
 3. Visibility buffer, GPU culling, two-pass occlusion.
 4. Placement from terrain fields, with compact instance records.
 5. [Experiment 0002](experiments/0002-far-forest.md) chooses the far representation.
@@ -85,7 +85,7 @@ view and no frame over twice the budget.
 ## Phase 5: Wind and aliveness
 
 1. Wind field: direction, moving noise, vorticles.
-2. Tree bones, grass blades, leaves, fog and particles read the same field.
+2. Tree bones, merged with distance and fitted to motion statistics; grass blades, leaves, fog and particles read the same field.
 3. Motion carried into the far representation.
 
 **Exit:** [experiment 0001](experiments/0001-forest.md) has a result, and the owner

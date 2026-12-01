@@ -2,8 +2,12 @@
 
 ## Global illumination
 
-- [Split Radiance Cascades](https://arxiv.org/abs/2607.20384) [A]: diffuse GI from
-  a sparse hash map of world-space probes, traced from visible surfaces. Costs unread.
+- [Split Radiance Cascades](https://arxiv.org/abs/2607.20384) [P]: diffuse GI in a hash
+  map of world-space probes. On an RTX 3080 Laptop, unoptimized: **8.6 ms in Sponza, 11.5 ms
+  in San Miguel**, without G-buffer or shadow rays; the Figure 1 caption gives 13.2 ms. Output
+  resolution not stated. Foliage traces 3x slower, breaks its even-sampling assumption, and
+  its shadows are overblurred. Biased; light leaks near thin geometry; moving objects are
+  left as future work.
 - Ghost of Yotei [P]: baked lighting plus short-range ray traced GI.
   ([source](https://blog.playstation.com/?p=411201))
 - Assassin's Creed Shadows [A]: ray traced GI for an open world. Hard cases named:
