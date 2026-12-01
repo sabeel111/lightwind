@@ -2,6 +2,8 @@
 
 Newest first. One line per change: `- date | type | what happened, with link`.
 
+- 2026-12-01 | docs | Research sweep: [references](../reference/INDEX.md), [synthesis](research.md), far-forest [experiment](experiments/0002-far-forest.md), detailed [plan](plan.md) proposed
+- 2026-12-01 | decision | Accepted [no outside contributions yet](decisions/0008-no-outside-contributions.md)
 - 2026-12-01 | decision | Accepted a [noncommercial license](decisions/0006-license.md) and [hardware scaling](decisions/0007-hardware-scaling.md)
 - 2026-12-01 | system | Phase 0 done: the [gate](systems/gate.md) and [GPU device](systems/device.md)
 - 2026-12-01 | decision | Accepted [Vulkan and Slang](decisions/0004-slang.md), [budget and safety](decisions/0005-budget-and-safety.md)

@@ -16,4 +16,4 @@ Run `./check` to build and verify everything. It lists its needs in
 
 Source available under [PolyForm Noncommercial 1.0.0](LICENSE). Use, study, change
 and share it for noncommercial purposes. Commercial use is not permitted.
-Outside code contributions are not accepted until contribution terms exist.
+Outside contributions are not accepted yet; they will open after a stable version.

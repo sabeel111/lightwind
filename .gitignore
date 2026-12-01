@@ -1,2 +1,4 @@
 /build/
 /runs/
+/reference/papers/*
+!/reference/papers/README.md

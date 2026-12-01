@@ -7,6 +7,8 @@ Start here and follow only what the task needs.
 
 - [Philosophy](../PHILOSOPHY.md): priorities and rules; outranks every page here
 - [Vision](vision.md): what Lightwind should feel like, and what is still open
+- [Research](research.md): techniques we propose, and why
+- [Reference](../reference/INDEX.md): outside sources and notes; look here before searching the web
 - [Plan](plan.md): phases, agent interface and exit tests
 - [Hardware](hardware.md): the development machine
 - [Log](log.md): everything that happened, newest first
@@ -19,6 +21,7 @@ Start here and follow only what the task needs.
 - [0005 Budget and safety](decisions/0005-budget-and-safety.md): the floor profile and its limits
 - [0006 Noncommercial license](decisions/0006-license.md)
 - [0007 Scale with the machine](decisions/0007-hardware-scaling.md): the floor is not a ceiling
+- [0008 No outside contributions yet](decisions/0008-no-outside-contributions.md)
 
 **Systems**
 - [Gate](systems/gate.md): what `./check` proves, and its gaps
@@ -26,6 +29,7 @@ Start here and follow only what the task needs.
 
 **Experiments**
 - [0001 Forest](experiments/0001-forest.md): planned; does cost follow pixels, not trees?
+- [0002 Far forest](experiments/0002-far-forest.md): planned; impostors, voxels or aggregates
 
 **Bugs**: none yet
 
