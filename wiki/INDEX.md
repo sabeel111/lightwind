@@ -11,6 +11,7 @@ Start here and follow only what the task needs.
 - [Reference](../reference/INDEX.md): outside sources and notes; look here before searching the web
 - [Plan](plan.md): phases, agent interface and exit tests
 - [Checkpoint 1: First Light](checkpoints/1-first-light.md): the first world you can open
+- [Plan: jobs, then physics](plan-jobs-physics.md)
 - [Plan: foundations](plan-foundations.md): positions and objects
 - [Plan: engine and game separation](plan-separation.md)
 - [Hardware](hardware.md): the development machine

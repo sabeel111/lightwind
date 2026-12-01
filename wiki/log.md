@@ -2,6 +2,7 @@
 
 Newest first. One line per change: `- date | type | what happened, with link`.
 
+- 2026-12-01 | docs | Planned [jobs, then physics](plan-jobs-physics.md)
 - 2026-12-01 | system | Foundations done: [positions and objects](systems/objects.md), with an [optimization run](plan-foundations.md)
 - 2026-12-01 | bug | Planted mutants exposed three holes in our tests: absolute positions, ties, and cell borders; all closed
 - 2026-12-01 | decision | Accepted [optimization runs](decisions/0014-optimization-run.md) and the [interactable world](decisions/0015-interactable-world.md); planned the [foundations](plan-foundations.md)
