@@ -43,7 +43,8 @@ target_link_libraries(lw_gpu PUBLIC lw_core Vulkan::Vulkan)
 # Compile a Slang shader into a header holding its SPIR-V. Warning 39001 is about two
 # views of one bindless table, which is intended.
 file(GLOB LW_SHADER_LIBRARIES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/engine/shaders/common.slang
-    ${PROJECT_SOURCE_DIR}/engine/shaders/sky.slang)
+    ${PROJECT_SOURCE_DIR}/engine/shaders/sky.slang
+    ${PROJECT_SOURCE_DIR}/engine/shaders/light.slang ${PROJECT_SOURCE_DIR}/engine/shaders/objects.slang)
 function(lw_shader target name stage)
     set(src ${PROJECT_SOURCE_DIR}/engine/shaders/${name}.slang)
     if(NOT EXISTS ${src})
@@ -68,13 +69,13 @@ if(NOT LW_SANITIZE)
 endif()
 
 add_library(lw_engine STATIC engine/render/engine.cpp engine/render/png.cpp engine/content/content.cpp
-    engine/content/scene.cpp engine/game/host.cpp
-    engine/plugins/atmosphere.cpp engine/plugins/terrain.cpp engine/plugins/tonemap.cpp)
+    engine/content/scene.cpp engine/game/host.cpp engine/objects/objects.cpp
+    engine/plugins/atmosphere.cpp engine/plugins/objects.cpp engine/plugins/terrain.cpp engine/plugins/tonemap.cpp)
 target_link_libraries(lw_engine PUBLIC lw_gpu lw_world)
-foreach(name sky_transmittance sky_multi sky_view sky_aerial tonemap terrain_shadow)
+foreach(name objects_cull sky_transmittance sky_multi sky_view sky_aerial tonemap terrain_shadow)
     lw_shader(lw_engine ${name} compute)
 endforeach()
-foreach(name sky_draw terrain)
+foreach(name sky_draw terrain objects_draw)
     lw_shader(lw_engine ${name}_vs vertex)
     lw_shader(lw_engine ${name}_ps fragment)
 endforeach()
@@ -113,6 +114,12 @@ lw_shader(test_gpu fill compute)
 
 add_executable(test_engine tests/test_engine.cpp)
 target_link_libraries(test_engine PRIVATE lw_engine)
+
+add_executable(test_objects tests/test_objects.cpp)
+target_link_libraries(test_objects PRIVATE lw_engine)
+
+add_executable(bench tests/bench.cpp)
+target_link_libraries(bench PRIVATE lw_engine)
 
 add_executable(test_world tests/test_world.cpp)
 target_link_libraries(test_world PRIVATE lw_engine)

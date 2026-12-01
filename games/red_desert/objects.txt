@@ -1,0 +1,19 @@
+object stone
+shape rock
+size 0.6 0.4 0.5
+mass 80
+color 0.28 0.12 0.06  0.46 0.24 0.13
+per_hectare 180
+slope 0.5 0.2
+scale 0.3 2.2
+sink 0.2
+
+object slab
+shape box
+size 2.4 0.5 1.7
+mass 4000
+color 0.26 0.10 0.05  0.40 0.19 0.10
+per_hectare 16
+slope 0.4 0.15
+scale 0.4 2.0
+sink 0.3

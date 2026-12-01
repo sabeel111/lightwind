@@ -17,7 +17,8 @@ constexpr VkSampleCountFlagBits scene_samples = VK_SAMPLE_COUNT_4_BIT; // always
 // Mirrors Frame in shaders/common.slang. Only vec4s, so every layout rule agrees.
 struct FrameData {
     float view_proj[4][4];  // rows
-    float camera[4];        // position, seconds
+    float origin[4];        // the camera's cell, from the centre of the world: x, z
+    float camera[4];        // position from the corner of that cell, seconds
     float right[4];         // axis, tangent of half the horizontal field of view
     float up[4];            // axis, tangent of half the vertical field of view
     float forward[4];       // axis, exposure
@@ -101,6 +102,8 @@ struct Engine {
     uint64_t frame = 0;
     float sun_elevation = 0.5f, sun_azimuth = 1.0f; // radians
     float seconds = 0;
+    bool wait_for_loading = false; // never show a world that is still loading
+    uint64_t highlight = 0;        // an object to light up
 };
 
 bool engine_create(Engine *e, Device *d, const Content *c, uint64_t vram_limit, uint32_t width,

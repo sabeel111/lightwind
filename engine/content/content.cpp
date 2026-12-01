@@ -1,4 +1,6 @@
 #include "content/content.h"
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -155,8 +157,70 @@ bool materials_load(Materials *m, const char *path) {
     return ok && m->count;
 }
 
-bool content_load(Content *c, Arena *a, const char *game, uint32_t seed, const char *cache) {
-    char path[1024];
+bool kinds_load(Kinds *k, const char *path) {
+    *k = {};
+    FILE *f = std::fopen(path, "r");
+    if (!f)
+        return true;
+    static constexpr const char *shapes[shape_count] = {"rock", "box", "log", "bush"};
+    Line l;
+    bool ok = true;
+    for (int n = 0; next_line(f, &l, &n);) {
+        bool good = false;
+        Kind *now = k->count ? &k->kinds[k->count - 1] : nullptr;
+        if (is(l, "object")) {
+            good =
+                l.count == 2 && k->count < max_kinds && std::strlen(l.word[1]) < sizeof now->name;
+            if (good) {
+                now = &k->kinds[k->count++];
+                std::strcpy(now->name, l.word[1]);
+            }
+        } else if (now) {
+            if (is(l, "shape") && l.count == 2) {
+                for (uint32_t s = 0; s < shape_count; s++)
+                    if (!std::strcmp(l.word[1], shapes[s])) {
+                        now->shape = static_cast<Shape>(s);
+                        good = true;
+                    }
+            } else if (is(l, "size"))
+                good = numbers(l, now->size, 3) && now->size[0] > 0 && now->size[1] > 0 &&
+                       now->size[2] > 0;
+            else if (is(l, "mass"))
+                good = numbers(l, &now->mass, 1);
+            else if (is(l, "color"))
+                good = numbers(l, now->color[0], 6);
+            else if (is(l, "per_hectare"))
+                good = numbers(l, &now->per_hectare, 1) && now->per_hectare >= 0 &&
+                       now->per_hectare < 10000;
+            else if (is(l, "wet"))
+                good = numbers(l, now->wet, 2) && now->wet[0] != now->wet[1];
+            else if (is(l, "height"))
+                good = numbers(l, now->height, 2) && now->height[0] != now->height[1];
+            else if (is(l, "slope"))
+                good = numbers(l, now->slope, 2) && now->slope[0] != now->slope[1];
+            else if (is(l, "scale"))
+                good = numbers(l, now->scale, 2) && now->scale[0] > 0 &&
+                       now->scale[1] >= now->scale[0] && now->scale[1] < 15;
+            else if (is(l, "sink"))
+                good = numbers(l, &now->sink, 1);
+        }
+        ok = (good || complain(path, n, l)) && ok;
+    }
+    std::fclose(f);
+    for (uint32_t i = 0; i < k->count; i++) {
+        Kind &kind = k->kinds[i];
+        const float *s = kind.size;
+        // Round things reach half their longest side, and boxes their corner.
+        kind.radius = kind.shape == Shape::box || kind.shape == Shape::log
+                          ? .5f * std::sqrt(s[0] * s[0] + s[1] * s[1] + s[2] * s[2])
+                          : .5f * std::max(s[0], std::max(s[1], s[2]));
+    }
+    return ok;
+}
+
+bool content_load(Content *c, Arena *a, const char *game, uint32_t seed, const char *cache,
+                  const int32_t world_at[2]) {
+    char path[1024], kinds_path[1024];
     std::snprintf(path, sizeof path, "%s/world.txt", game);
     if (!recipe_load(&c->recipe, path))
         return false;
@@ -165,8 +229,23 @@ bool content_load(Content *c, Arena *a, const char *game, uint32_t seed, const c
         return false;
     std::snprintf(path, sizeof path, "%s/world-%016llx.lww", cache,
                   static_cast<unsigned long long>(world_key(c->recipe, seed)));
+    auto finish = [&] {
+        if (world_at) {
+            c->world.centre.cell[0] = world_at[0];
+            c->world.centre.cell[2] = world_at[1];
+        }
+        // 48 MB for 2 million objects, and 4 MB for the changes to 65,536 of them.
+        constexpr uint32_t blocks = 65536, loose = 65536;
+        if (objects_create(&c->objects, a, &c->world, &c->kinds, seed, blocks, loose))
+            return true;
+        std::fprintf(stderr, "objects: not enough memory under the RAM limit\n");
+        return false;
+    };
+    std::snprintf(kinds_path, sizeof kinds_path, "%s/objects.txt", game);
+    if (!kinds_load(&c->kinds, kinds_path))
+        return false;
     if (world_load(&c->world, a, path, c->recipe, seed))
-        return true;
+        return finish();
     std::fprintf(stderr, "world: generating, this takes a while the first time\n");
     if (!world_generate(&c->world, a, c->recipe, seed, nullptr)) {
         std::fprintf(stderr, "world: not enough memory under the RAM limit\n");
@@ -174,7 +253,7 @@ bool content_load(Content *c, Arena *a, const char *game, uint32_t seed, const c
     }
     if (!world_save(&c->world, path, c->recipe, seed))
         std::fprintf(stderr, "world: cannot write %s, so it will be generated again\n", path);
-    return true;
+    return finish();
 }
 
 } // namespace lw

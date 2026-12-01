@@ -1,8 +1,11 @@
-#include "common.slang"
+#include "light.slang"
 struct Node { float4 rect; };  // corner x, corner z, size, distance at which it morphs away
 struct Out {
     float4 position: SV_Position;
     float3 world: WORLD;
+    nointerpolation float3 sky_up: UP;
+    nointerpolation float3 sky_around: AROUND;
+    float3 sunlight: SUN;
 };
 static const float QUADS = 32;
 
@@ -20,5 +23,8 @@ float surface(float2 xz, float lod) { return max(ground_at(xz, lod), water_at(xz
     Out o;
     o.world = float3(xz.x, surface(xz, lod + morph), xz.y);
     o.position = to_clip(o.world);
+    o.sky_up = light_above();
+    o.sky_around = light_around();
+    o.sunlight = sun_at(o.world.y);
     return o;
 }

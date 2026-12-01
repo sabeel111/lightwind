@@ -366,17 +366,34 @@ void smooth_paths(const Grid *g, float *px, float *py, uint32_t *donor, float ri
         }
 }
 
-float bilinear(const World *w, const uint16_t *v, float x, float z) {
+// The four texels around a place, and how far between them it is.
+struct Around {
+    size_t at[4];
+    float x, z;
+};
+
+Around around(const World *w, const Position &p) {
     constexpr int m = world_texels - 1;
-    const float fx = (x / w->size + .5f) * world_texels - .5f;
-    const float fz = (z / w->size + .5f) * world_texels - .5f;
-    const float gx = std::floor(fx), gz = std::floor(fz);
-    auto at = [&](int cx, int cz) {
-        return static_cast<float>(v[std::clamp(static_cast<int>(gz) + cz, 0, m) * (m + 1) +
-                                    std::clamp(static_cast<int>(gx) + cx, 0, m)]);
-    };
-    const float h =
-        lerp(lerp(at(0, 0), at(1, 0), fx - gx), lerp(at(0, 1), at(1, 1), fx - gx), fz - gz);
+    const float scale = world_texels / w->size;
+    const float fx =
+        (position_from(p, w->centre.cell, 0) - w->centre.local[0] + w->size / 2) * scale - .5f;
+    const float fz =
+        (position_from(p, w->centre.cell, 2) - w->centre.local[2] + w->size / 2) * scale - .5f;
+    const float gx = std::floor(std::clamp(fx, -1.0f, static_cast<float>(m)));
+    const float gz = std::floor(std::clamp(fz, -1.0f, static_cast<float>(m)));
+    const auto x0 = static_cast<size_t>(std::max(static_cast<int>(gx), 0)),
+               x1 = static_cast<size_t>(std::min(static_cast<int>(gx) + 1, m)),
+               z0 = static_cast<size_t>(std::max(static_cast<int>(gz), 0)) * world_texels,
+               z1 = static_cast<size_t>(std::min(static_cast<int>(gz) + 1, m)) * world_texels;
+    return {{z0 + x0, z0 + x1, z1 + x0, z1 + x1},
+            std::clamp(fx - gx, 0.0f, 1.0f),
+            std::clamp(fz - gz, 0.0f, 1.0f)};
+}
+
+float bilinear(const World *w, const uint16_t *v, const Position &p) {
+    const Around a = around(w, p);
+    auto at = [&](int i) { return static_cast<float>(v[a.at[i]]); };
+    const float h = lerp(lerp(at(0), at(1), a.x), lerp(at(2), at(3), a.x), a.z);
     return w->low + h / 65535 * w->range;
 }
 
@@ -402,8 +419,23 @@ template <typename F> bool each_field(F f, const World *w) {
 
 } // namespace
 
-float world_ground(const World *w, float x, float z) { return bilinear(w, w->height, x, z); }
-float world_water(const World *w, float x, float z) { return bilinear(w, w->water, x, z); }
+float world_ground(const World *w, const Position &at) { return bilinear(w, w->height, at); }
+float world_water(const World *w, const Position &at) { return bilinear(w, w->water, at); }
+
+Land world_land(const World *w, const Position &p) {
+    const Around a = around(w, p);
+    auto mix = [&](auto f) {
+        return lerp(lerp(f(a.at[0]), f(a.at[1]), a.x), lerp(f(a.at[2]), f(a.at[3]), a.x), a.z);
+    };
+    const float ground = mix([&](size_t i) { return static_cast<float>(w->height[i]); });
+    const float water = mix([&](size_t i) { return static_cast<float>(w->water[i]); });
+    const float wet = mix([&](size_t i) { return static_cast<float>(w->material[i * 4 + 1]); });
+    const size_t n = a.at[a.x > .5f ? (a.z > .5f ? 3 : 1) : (a.z > .5f ? 2 : 0)];
+    const float nx = static_cast<float>(w->normal[n * 2]) / 32767,
+                nz = static_cast<float>(w->normal[n * 2 + 1]) / 32767;
+    return {w->low + ground / 65535 * w->range, w->low + water / 65535 * w->range, wet / 255,
+            std::sqrt(std::max(0.0f, 1 - nx * nx - nz * nz))};
+}
 
 uint64_t world_key(const Recipe &r, uint32_t seed) {
     uint64_t key = 14695981039346656037u;

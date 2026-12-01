@@ -1,11 +1,11 @@
 #pragma once
-#include <cstdint>
+#include "core/position.h"
 
 namespace lw {
 
 // Where the eye is. Yaw 0 looks north (-z). Radians.
 struct Camera {
-    float position[3] = {};
+    Position position = {};
     float yaw = 0, pitch = 0;
 };
 
@@ -13,7 +13,8 @@ constexpr uint32_t max_cameras = 16;
 
 struct NamedCamera {
     char name[32];
-    Camera camera;
+    Camera camera;     // its position is unused: see `offset`
+    float offset[3];   // from the centre of the world; y is above the ground or water
     float velocity[3]; // metres per second, for flights
 };
 

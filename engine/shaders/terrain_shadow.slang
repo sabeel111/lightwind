@@ -3,7 +3,7 @@
 [numthreads(8, 8, 1)] void main(uint3 id: SV_DispatchThreadID) {
     uint2 px = uint2(id.x, id.y + push.a.y);
     float texel = push.frame.world.x / 2048;
-    float2 xz = (px + 0.5) * texel - push.frame.world.x * 0.5;
+    float2 xz = (px + 0.5) * texel - push.frame.world.x * 0.5 - push.frame.origin.xy;
     float3 sun = push.frame.sun.xyz;
     float flat = max(length(sun.xz), 1e-3), rise = sun.y / flat;
     float2 dir = sun.xz / flat;

@@ -45,6 +45,7 @@ bool has_features(VkPhysicalDevice physical) {
     f.pNext = &v12;
     vkGetPhysicalDeviceFeatures2(physical, &f);
     return f.features.shaderInt64 && f.features.shaderStorageImageWriteWithoutFormat &&
+           f.features.multiDrawIndirect && f.features.drawIndirectFirstInstance &&
            v12.bufferDeviceAddress && v12.runtimeDescriptorArray &&
            v12.descriptorBindingPartiallyBound && v12.scalarBlockLayout && v11.shaderDrawParameters;
 }
@@ -193,6 +194,8 @@ bool create(Device *d, const DeviceOptions &o) {
     VkPhysicalDeviceFeatures base{};
     base.shaderInt64 = VK_TRUE; // buffer addresses in shaders
     base.shaderStorageImageWriteWithoutFormat = VK_TRUE;
+    base.multiDrawIndirect = VK_TRUE;
+    base.drawIndirectFirstInstance = VK_TRUE;
     VkPhysicalDeviceFeatures has; // optional: ground seen at a low angle is blurry without it
     vkGetPhysicalDeviceFeatures(d->physical, &has);
     base.samplerAnisotropy = has.samplerAnisotropy;

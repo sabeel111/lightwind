@@ -12,6 +12,7 @@ related: [../decisions/0010-engine-game-separation.md, ../decisions/0012-multipl
 |---|---|---|
 | `world.txt` | size, sea, coast, ridges, hills, erosion, rivers, moisture | `engine/world/recipe.h` |
 | `materials.txt` | layers of color, with rules over wetness, height, slope, rivers | `engine/content/content.cpp` |
+| `objects.txt` | kinds of object, and where the land offers them (optional) | `engine/content/content.cpp` |
 | `main.scene` | seed, sun and cameras, for headless runs | `engine/content/scene.h` |
 | `game.cpp` | players, rules, time of day | `engine/game/game.h` |
 
@@ -23,6 +24,8 @@ Plain C. The only engine file a game may include. A game's state is one block of
 pointers, owned by the engine (`engine/game/host.h`). `step` runs at a fixed 60 Hz from the
 state, up to 64 inputs, and services whose answers depend only on the world. `view` blends the
 last two states for drawing and changes neither.
+
+Changes to [objects](objects.md) are part of the simulation, beside that block.
 
 So the state can already be copied, compared and replayed. `lightwind replay` does that with
 64 players and no GPU. Networking is not built: this is the place it attaches.

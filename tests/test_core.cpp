@@ -1,8 +1,11 @@
 #include "core/handle.h"
+#include "core/position.h"
 #include "core/safety.h"
+#include <cmath>
 #include <csignal>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -194,6 +197,55 @@ bool test_handles() {
     return true;
 }
 
+// A long walk must come out the same wherever it starts.
+bool test_positions_far_away() {
+    const int32_t starts[4] = {0, 1600, -1600, 20'000'000}; // in cells: 0, 102 km, and 1,280,000 km
+    lw::Position p[4] = {};
+    for (int k = 0; k < 4; k++)
+        p[k].cell[0] = p[k].cell[2] = starts[k];
+    uint32_t h = 1;
+    for (int step = 0; step < 100'000; step++) {
+        h = h * 1664525u + 1013904223u;
+        const float x = (static_cast<float>(h >> 24) - 127.5f) * .003f,
+                    z = (static_cast<float>(h >> 16 & 255) - 120) * .003f;
+        for (lw::Position &q : p)
+            lw_move(&q, x, z * .1f, z);
+    }
+    for (int k = 1; k < 4; k++)
+        for (int i = 0; i < 3; i++) {
+            REQUIRE(p[k].local[i] == p[0].local[i]); // exactly
+            REQUIRE(p[k].cell[i] - (i == 1 ? 0 : starts[k]) == p[0].cell[i]);
+        }
+    return true;
+}
+
+bool test_positions() {
+    for (const float v : {-1e-9f, -1e-4f, 0.0f, 63.99999f, 64.0f, -64.0f, 1e6f, -1e6f, 4095.5f}) {
+        lw::Position q = {};
+        lw_move(&q, v, v, v);
+        for (int i = 0; i < 3; i++)
+            REQUIRE(q.local[i] >= 0 && q.local[i] < lw::cell_size);
+        float back[3];
+        const lw::Position zero = {};
+        lw::position_between(zero, q, back);
+        REQUIRE(std::fabs(back[0] - v) <= std::fabs(v) * 1e-6f + 1e-5f);
+    }
+    const lw::Position far = lw::position_at(123456.75, -3.5, -98765.25);
+    // The place itself, not only differences between places.
+    REQUIRE(far.cell[0] == 1929 && far.cell[1] == -1 && far.cell[2] == -1544);
+    REQUIRE(std::fabs(far.local[0] - .75f) < 1e-4f && std::fabs(far.local[1] - 60.5f) < 1e-4f &&
+            std::fabs(far.local[2] - 50.75f) < 1e-4f);
+    const lw::Position near = lw::position_moved(far, .001f, 0, 0);
+    float d[3];
+    lw::position_between(far, near, d);
+    REQUIRE(std::fabs(d[0] - .001f) < 1e-5f); // a millimetre, 123 km from the origin
+    lw::Position q = far;
+    lw_set_height(&q, 777.25f);
+    REQUIRE(std::fabs(lw_height(&q) - 777.25f) < 1e-3f && q.cell[0] == far.cell[0] &&
+            q.local[2] == far.local[2]);
+    return true;
+}
+
 } // namespace
 
 int main() {
@@ -206,5 +258,7 @@ int main() {
     ok = test_arena() && ok;
     ok = test_budget_is_shared() && ok;
     ok = test_handles() && ok;
+    ok = test_positions() && ok;
+    ok = test_positions_far_away() && ok;
     return ok ? 0 : 1;
 }

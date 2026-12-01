@@ -1,7 +1,7 @@
 #pragma once
 #include "core/memory.h"
 #include "game/game.h"
-#include "world/world.h"
+#include "objects/objects.h"
 
 namespace lw {
 
@@ -10,12 +10,13 @@ struct GameHost {
     const LwGame *game = nullptr;
     void *library = nullptr;
     void *before = nullptr, *now = nullptr; // the last two states
+    Objects *objects = nullptr;
     LwServices services = {};
     uint64_t tick = 0;
     double owed = 0; // seconds not yet simulated
 };
 
-bool host_open(GameHost *h, Arena *a, const char *library_path, const World *w);
+bool host_open(GameHost *h, Arena *a, const char *library_path, Objects *objects);
 void host_close(GameHost *h);
 void host_tick(GameHost *h, const LwInput *inputs, uint32_t players);
 

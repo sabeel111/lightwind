@@ -28,8 +28,8 @@ bool scene_load(Scene *s, const char *path) {
             good = std::sscanf(line, "%*s %f %f", &s->sun_elevation, &s->sun_azimuth) == 2;
         } else if (!std::strcmp(key, "camera") || !std::strcmp(key, "fly")) {
             const int want = key[0] == 'f' ? 9 : 6;
-            good = std::sscanf(line, "%*s %31s %f %f %f %f %f %f %f %f", c.name, &v.position[0],
-                               &v.position[1], &v.position[2], &v.yaw, &v.pitch, &c.velocity[0],
+            good = std::sscanf(line, "%*s %31s %f %f %f %f %f %f %f %f", c.name, &c.offset[0],
+                               &c.offset[1], &c.offset[2], &v.yaw, &v.pitch, &c.velocity[0],
                                &c.velocity[1], &c.velocity[2]) == want &&
                    s->camera_count < max_cameras;
             v.yaw *= degree;

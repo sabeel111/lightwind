@@ -20,6 +20,7 @@ struct Options {
     uint32_t width = 1920, height = 1080, frames = 60;
     uint64_t vram_mib = 0;
     uint32_t timeout_s = 0;
+    int32_t world_at[2] = {}; // in cells
     bool validation = false, measure = false;
     uint32_t capture[16] = {};
     uint32_t capture_count = 0;
@@ -60,6 +61,7 @@ constexpr uint32_t settle_frames = 8; // the first frames build tables and cache
 struct Times {
     double gpu[max_frames];
     double plugin[lw::plugin_total][max_frames];
+    double cpu[lw::plugin_total][max_frames];
     uint32_t count = 0;
 };
 
@@ -73,11 +75,10 @@ double percentile(double *v, uint32_t n, double p) {
 // Where the camera is after `t` seconds, kept above the land.
 lw::Camera place(const lw::NamedCamera &c, const lw::World *w, float t) {
     lw::Camera v = c.camera;
-    const float x = v.position[0] + c.velocity[0] * t, z = v.position[2] + c.velocity[2] * t;
-    const float floor = std::max(lw::world_ground(w, x, z), lw::world_water(w, x, z));
-    v.position[0] = x;
-    v.position[1] = floor + v.position[1] + c.velocity[1] * t;
-    v.position[2] = z;
+    v.position = lw::position_moved(w->centre, c.offset[0] + c.velocity[0] * t, 0,
+                                    c.offset[2] + c.velocity[2] * t);
+    const float floor = std::max(lw::world_ground(w, v.position), lw::world_water(w, v.position));
+    lw_set_height(&v.position, floor + c.offset[1] + c.velocity[1] * t);
     return v;
 }
 
@@ -90,6 +91,8 @@ int run_engine(const Options &o, const lw::Scene &scene, lw::Device *d, lw::Engi
     times->count = 0;
     e->sun_elevation = scene.sun_elevation * 0.01745329252f;
     e->sun_azimuth = scene.sun_azimuth * 0.01745329252f;
+    // Captures must not depend on how fast this machine loads. Measurements must.
+    e->wait_for_loading = !o.measure;
     lw::Stop stopped = lw::Stop::none;
     bool ok = true;
     for (uint32_t n = 0; n < o.frames && ok; n++) {
@@ -105,8 +108,10 @@ int run_engine(const Options &o, const lw::Scene &scene, lw::Device *d, lw::Engi
              lw::engine_submit(e, VK_NULL_HANDLE, VK_NULL_HANDLE);
         if (ok && n >= settle_frames && times->count < max_frames) {
             times->gpu[times->count] = e->gpu_frame_ms;
-            for (uint32_t i = 0; i < e->plugin_count; i++)
+            for (uint32_t i = 0; i < e->plugin_count; i++) {
                 times->plugin[i][times->count] = e->stats[i].gpu_ms;
+                times->cpu[i][times->count] = e->stats[i].cpu_ms;
+            }
             times->count++;
         }
         for (uint32_t i = 0; i < o.capture_count && ok; i++) {
@@ -139,11 +144,13 @@ int run_engine(const Options &o, const lw::Scene &scene, lw::Device *d, lw::Engi
         over += bad;
         std::fprintf(report,
                      "    {\"name\": \"%s\", \"gpu_ms_p99\": %.3f, \"gpu_ms_budget\": %.3f, "
-                     "\"cpu_ms\": %.3f, "
+                     "\"gpu_ms_median\": %.3f, \"cpu_ms_median\": %.3f, \"cpu_ms_p99\": %.3f, "
                      "\"vram\": %llu, \"vram_budget\": %llu, \"over_budget\": %s}%s\n",
-                     p->name, ms, budget, e->stats[i].cpu_ms, static_cast<ull>(e->stats[i].vram),
-                     static_cast<ull>(p->vram_budget), bad ? "true" : "false",
-                     i + 1 < e->plugin_count ? "," : "");
+                     p->name, ms, budget, percentile(times->plugin[i], times->count, .5),
+                     percentile(times->cpu[i], times->count, .5),
+                     percentile(times->cpu[i], times->count, .99),
+                     static_cast<ull>(e->stats[i].vram), static_cast<ull>(p->vram_budget),
+                     bad ? "true" : "false", i + 1 < e->plugin_count ? "," : "");
     }
     const lw::Temperatures t = lw::os_temperatures();
     std::fprintf(report, "  ],\n  \"vram\": %llu,\n  \"vram_limit\": %llu,\n  \"ram\": %llu,\n",
@@ -199,7 +206,7 @@ int run(const Options &o) {
     int code = 1;
     if (lw::arena_create(&a, &ram, "run", size_t{4} << 30))
         content = static_cast<lw::Content *>(lw::arena_push(&a, sizeof(lw::Content), 16));
-    if (content && lw::content_load(content, &a, o.game, scene.seed, o.cache)) {
+    if (content && lw::content_load(content, &a, o.game, scene.seed, o.cache, o.world_at)) {
         char path[1024];
         FILE *report = stdout;
         if (o.out) {
@@ -248,43 +255,50 @@ int replay(const Options &o) {
     lw::arena_create(&a, &ram, "replay", size_t{4} << 30);
     auto *content = static_cast<lw::Content *>(lw::arena_push(&a, sizeof(lw::Content), 16));
     lw::GameHost hosts[2];
-    uint32_t bytes = 0;
-    uint64_t moved = 0;
-    bool same = content && lw::content_load(content, &a, o.game, scene.seed, o.cache);
-    for (lw::GameHost &h : hosts)
-        same = same && lw::host_open(&h, &a, o.library, &content->world);
+    lw::Objects few; // the second run has a tiny cache, so it keeps loading and forgetting
+    bool same =
+        content && lw::content_load(content, &a, o.game, scene.seed, o.cache, o.world_at) &&
+        lw::objects_create(&few, &a, &content->world, &content->kinds, scene.seed, 256, 65536) &&
+        lw::host_open(&hosts[0], &a, o.library, &content->objects) &&
+        lw::host_open(&hosts[1], &a, o.library, &few);
+    uint32_t bytes = 0, ticks = 0;
     if (same) {
         bytes = hosts[0].game->state_bytes;
-        void *first = lw::arena_push(&a, bytes, 16);
-        same = first != nullptr;
+        void *first = lw::arena_push(&a, bytes, 16), *saved = lw::arena_push(&a, bytes, 16);
+        auto *changes = static_cast<lw::Loose *>(lw::arena_push(&a, sizeof(lw::Loose) * 65536, 16));
+        same = first && saved && changes;
         if (same)
             std::memcpy(first, hosts[0].now, bytes);
-        // The second run asks for views and is copied half way, as a network would. Neither
-        // may change anything.
-        for (uint32_t n = 0; n < o.frames && same; n++) {
+        for (; ticks < o.frames && same; ticks++) {
             LwInput in[LW_MAX_PLAYERS];
             for (uint32_t i = 0; i < LW_MAX_PLAYERS; i++)
-                in[i] = scripted(n, i);
+                in[i] = scripted(ticks, i);
             lw::host_tick(&hosts[0], in, LW_MAX_PLAYERS);
             lw::host_tick(&hosts[1], in, LW_MAX_PLAYERS);
             LwView view;
-            lw::host_view(&hosts[1], n % LW_MAX_PLAYERS, &view);
-            if (n == o.frames / 2) {
-                void *saved = lw::arena_push(&a, bytes, 16);
-                same = saved != nullptr;
-                if (same) {
-                    std::memcpy(saved, hosts[1].now, bytes);
-                    std::memset(hosts[1].now, 0xAB, bytes);
-                    std::memcpy(hosts[1].now, saved, bytes);
-                }
+            lw::host_view(&hosts[1], ticks % LW_MAX_PLAYERS, &view);
+            // Half way, the second run is saved, ruined and restored, as a late player would be.
+            if (ticks == o.frames / 2) {
+                std::memcpy(saved, hosts[1].now, bytes);
+                const uint32_t count = few.loose_count;
+                const uint64_t made = few.made;
+                std::memcpy(changes, few.loose, sizeof(lw::Loose) * count);
+                std::memset(hosts[1].now, 0xAB, bytes);
+                same = lw::objects_restore(&few, nullptr, 0, 0) &&
+                       lw::objects_restore(&few, changes, count, made);
+                std::memcpy(hosts[1].now, saved, bytes);
             }
-            same = same && !std::memcmp(hosts[0].now, hosts[1].now, bytes);
-            moved = n;
+            same = same && !std::memcmp(hosts[0].now, hosts[1].now, bytes) &&
+                   few.loose_count == content->objects.loose_count &&
+                   !std::memcmp(few.loose, content->objects.loose,
+                                sizeof(lw::Loose) * few.loose_count);
         }
         same = same && std::memcmp(first, hosts[0].now, bytes) != 0; // it must do something
+        std::printf("{\"ticks\": %u, \"players\": %d, \"state_bytes\": %u, \"objects_changed\": "
+                    "%u, \"identical\": %s}\n",
+                    ticks, LW_MAX_PLAYERS, bytes, content->objects.loose_count,
+                    same ? "true" : "false");
     }
-    std::printf("{\"ticks\": %llu, \"players\": %d, \"state_bytes\": %u, \"identical\": %s}\n",
-                static_cast<ull>(moved + 1), LW_MAX_PLAYERS, bytes, same ? "true" : "false");
     for (lw::GameHost &h : hosts)
         lw::host_close(&h);
     lw::arena_destroy(&a);
@@ -331,6 +345,9 @@ bool parse(int argc, char **argv, Options *o) {
         else if (!std::strcmp(k, "--size")) {
             if (std::sscanf(v, "%ux%u", &o->width, &o->height) != 2)
                 return false;
+        } else if (!std::strcmp(k, "--world-at")) {
+            if (std::sscanf(v, "%d,%d", &o->world_at[0], &o->world_at[1]) != 2)
+                return false;
         } else if (!std::strcmp(k, "--capture")) {
             for (const char *p = v; *p && o->capture_count < 16;) {
                 char *end;
@@ -367,6 +384,7 @@ int main(int argc, char **argv) {
         "       lightwind run --game DIR [--scene FILE] [--camera NAME] [--gpu NAME] [--size WxH]\n"
         "           [--frames N] [--capture N,N] [--out DIR] [--cache DIR] [--measure]\n"
         "           [--validate] [--vram-mib N] [--timeout SECONDS] [--budget-scale X]\n"
+        "           [--world-at X,Z]   moves the world, in cells of 64 m\n"
         "       lightwind replay --game DIR --library FILE [--frames TICKS] [--cache DIR]\n"
         "replay steps a game twice with the same made-up input, without a GPU, and\n"
         "fails unless both end in exactly the same state.\n"

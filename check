@@ -113,8 +113,8 @@ windows() {
         "${cxx[@]}" -c "engine/core/$f.cpp" -o "$out/$f.o" || return 1
     done
     ln -sfn /usr/include/SDL3 "$out/include/SDL3"
-    for f in engine/{gpu/device,gpu/memory,world/world,render/engine,render/png,content/scene,content/content} \
-        engine/{game/host,plugins/atmosphere,plugins/terrain,plugins/tonemap} apps/{lightwind,view} $(printf "%s " games/*/game.cpp); do
+    for f in engine/{gpu/device,gpu/memory,world/world,objects/objects,render/engine,render/png,content/scene,content/content} \
+        engine/{game/host,plugins/atmosphere,plugins/objects,plugins/terrain,plugins/tonemap} apps/{lightwind,view} $(printf "%s " games/*/game.cpp); do
         f=${f%.cpp}
         "${cxx[@]}" -isystem build/release/shaders -c "$f.cpp" -o "$out/${f//\//_}.o" || return 1
     done
@@ -132,6 +132,7 @@ fi
 
 # Worlds are generated once, by the fast build, and cached in build/.
 step "engine test" build/release/test_engine
+for b in dev asan release; do step "objects test $b" "build/$b/test_objects"; done
 step "world test" build/release/test_world
 mkdir -p build/run
 cat >build/run/lw <<'SH'
@@ -149,6 +150,11 @@ step "run, validated, asan" build/run/lw asan --validate --frames 12 --size 640x
 caught "budget violation" '"over_budget": true' build/run/lw release --measure --frames 60 --budget-scale 0.01
 caught "VRAM over the cap" "over the VRAM cap" build/run/lw release --frames 2 --vram-mib 100
 caught "run over its time" '"stopped": "timeout"' build/run/lw release --frames 2000000 --timeout 1
+step "render" build/run/lw release --frames 20 --capture 18 --size 640x360 --out build/run
+step "same frame 100 km away" bash -c 'cp build/run/flight-00018.png build/run/near.png &&
+    build/run/lw release --frames 20 --capture 18 --size 640x360 --out build/run --world-at 1600,-1600 &&
+    cmp build/run/near.png build/run/flight-00018.png'
+step "replay far away" build/release/lightwind replay --game games/first_light --library build/release/games/first_light.so --frames 300 --world-at 1600,-1600
 step "render" build/run/lw release --frames 20 --capture 18 --size 640x360 --out build/run
 step "same frame again" bash -c 'cp build/run/flight-00018.png build/run/first.png &&
     build/run/lw release --frames 20 --capture 18 --size 640x360 --out build/run &&
@@ -174,13 +180,18 @@ caught "compiler warning" "unused-variable" cmake --build build/dev --target pla
 
 # Break the core on purpose, one line at a time: test_core must notice each.
 mutant() {
-    local file=$1 edit=$2 dir=build/mutant
+    local file=$1 edit=$2 dir=build/mutant test=test_core
+    local extra=
+    if [[ $file == objects/* ]]; then
+        test=test_objects
+        extra="$dir/engine/objects/objects.cpp $dir/engine/world/world.cpp"
+    fi
     rm -rf "$dir"
     mkdir -p "$dir"
     cp -r engine tests "$dir"
     sed -i "$edit" "$dir/engine/$file"
     ! cmp -s "engine/$file" "$dir/engine/$file" || fail "mutant did not change $file: $edit"
-    clang++ -std=c++20 -g -I"$dir/engine" "$dir"/engine/core/{handle,memory,platform_linux,safety}.cpp "$dir/tests/test_core.cpp" \
+    clang++ -std=c++20 -g -O1 -I"$dir/engine" "$dir"/engine/core/{handle,memory,platform_linux,safety}.cpp $extra "$dir/tests/$test.cpp" \
         -o "$dir/test" -ldl -pthread >"$log" 2>&1 || fail "mutant does not compile: $edit"
     if timeout 60 "$dir/test" >"$log" 2>&1; then fail "mutant survived: $file: $edit"; fi
     echo "ok    killed mutant $file: $edit"
@@ -195,4 +206,15 @@ mutant core/safety.cpp 's/os_exit_now(watchdog_exit_code)/(void)0/'
 mutant core/safety.cpp 's/s.ram > l.ram/false/'
 mutant core/safety.cpp 's/s.temperature.gpu >= /s.temperature.gpu > /'
 mutant core/safety.cpp 's/os_sleep_until_ns(p->next_ns)/(void)0/'
+mutant core/position.h 's/return position_moved(p, 0, 0, 0);.*/p.local[0] += 1; return p;/'
+mutant game/game.h 's/v >= LW_CELL_SIZE) {$/v > 1e9f) {/'
+mutant game/game.h 's/p->cell\[i\] += (int32_t)cells;/;/'
+mutant objects/objects.cpp 's/t == best.distance \&\& best.id \&\& id < best.id/t == best.distance/'
+mutant objects/objects.cpp 's/o->widest + radius;/0;/'
+mutant objects/objects.cpp 's/b->alive \&= ~(1u << slot);/;/'
+mutant objects/objects.cpp 's/if (!l.removed \&\& /if (/'
+mutant objects/objects.cpp 's/std::sort(ids/(void)(ids/'
+mutant objects/objects.cpp 's/    unlink_here(o, i);/;/'
+mutant objects/objects.cpp 's/x - o->world->centre.cell\[0\], z/x, z/'
+mutant objects/objects.cpp 's/o->blocks\[b\].alive \&= ~.*/;/'
 echo "PASS$skipped"

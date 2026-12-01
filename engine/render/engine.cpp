@@ -165,15 +165,15 @@ void fill_frame(Engine *e, const Camera &c, FrameData *f) {
                 up[3] = {-sy * sp, cp, cy * sp};
     const float ty = std::tan(half_fov),
                 tx = ty * static_cast<float>(e->width) / static_cast<float>(e->height);
-    auto dot = [&](const float *v) {
-        return v[0] * c.position[0] + v[1] * c.position[1] + v[2] * c.position[2];
-    };
+    // Horizontally, the GPU works from the corner of the camera's cell.
+    const float eye[3] = {c.position.local[0], lw_height(&c.position), c.position.local[2]};
+    auto dot = [&](const float *v) { return v[0] * eye[0] + v[1] * eye[1] + v[2] * eye[2]; };
     std::memset(f, 0, sizeof *f);
     for (int i = 0; i < 3; i++) {
         f->view_proj[0][i] = right[i] / tx;
         f->view_proj[1][i] = -up[i] / ty;
         f->view_proj[3][i] = forward[i];
-        f->camera[i] = c.position[i];
+        f->camera[i] = eye[i];
         f->right[i] = right[i];
         f->up[i] = up[i];
         f->forward[i] = forward[i];

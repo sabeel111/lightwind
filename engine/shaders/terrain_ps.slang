@@ -1,4 +1,4 @@
-#include "sky.slang"
+#include "light.slang"
 
 struct Surface {
     float3 albedo, normal;
@@ -61,7 +61,8 @@ float3 waves(float2 p, float t, float depth) {
     return normalize(float3(s.x, 1, s.y));
 }
 
-[shader("fragment")] float4 main(float4 pos: SV_Position, float3 world: WORLD): SV_Target {
+[shader("fragment")] float4 main(float4 pos: SV_Position, float3 world: WORLD, nointerpolation float3 sky_up: UP,
+                                  nointerpolation float3 sky_around: AROUND, float3 sunlight: SUN): SV_Target {
     Frame *f = push.frame;
     float3 to_eye = f.camera.xyz - world;
     float dist = length(to_eye);
@@ -72,33 +73,20 @@ float3 waves(float2 p, float t, float depth) {
     float2 nm = tex2d[f.terrain.z].Sample(CLAMP, uv).xy;
     float3 n = float3(nm.x, sqrt(max(0.01, 1 - dot(nm, nm))), nm.y);
     float ground_y = ground_at(world.xz, 0), water_y = water_at(world.xz, 0);
-    float depth = water_y - ground_y - (noise(world.xz, 9).y - 0.5) * 0.5 * saturate(4 - abs(water_y - ground_y));
+    float depth = water_y - ground_y - (noise(from_centre(world.xz), 9).y - 0.5) * 0.5 * saturate(4 - abs(water_y - ground_y));
     float lit = tex2d[f.lighting.x].SampleLevel(CLAMP, uv, 0).x;
-    float3 light = sun_at(world.y) * lit;
-    float3 sky_up = sky_color(normalize(float3(sun.x * 0.15, 1, sun.z * 0.15)));
-    float3 sky_side = sky_color(normalize(float3(n.x, 0.35, n.z) + float3(0, 0.1, 0)));
+    float3 light = sunlight * lit;
 
-    float3 p = float3(world.x, ground_y, world.z);
+    float2 fixed = from_centre(world.xz);
+    float3 p = float3(fixed.x, ground_y, fixed.y);
     Surface s = ground(p, dist, m, n);
     s.albedo *= lerp(0.45, 1, smoothstep(-0.1, 0.9, -depth)); // wet ground is darker
-    // Most skylight comes from the bright band above the horizon, not from overhead.
-    float3 around = 0;
-    for (int k = 0; k < 4; k++) {
-        float2 d = k < 2 ? float2(k * 2 - 1, 0) : float2(0, k * 2 - 5);
-        around += sky_color(normalize(float3(d.x, 0.42, d.y))) * 0.25;
-    }
-    float3 sky_light = sky_up * 0.35 + around * 0.45 + sky_side * 0.20;
-    // 1.7 stands in for light that bounces more than once. Tuned by eye, not derived.
-    float3 ambient = 1.7 * PI * sky_light * lerp(0.6, 1, saturate(s.normal.y)) * m.z;
-    // What the sky loses to valley walls comes back as light those walls reflect.
-    float3 walls = (sun_at(world.y) * (max(sun.y, 0) * 0.55 + 0.1) + ambient) * float3(0.20, 0.19, 0.12);
-    float3 bounce = walls * (1 - m.z) + light * max(sun.y, 0) * float3(0.10, 0.10, 0.06) * (1 - s.normal.y);
-    float3 c = s.albedo / PI * (light * saturate(dot(s.normal, sun)) + ambient + bounce);
+    float3 c = shade(s.albedo, s.normal, n, light, sunlight, m.z, sky_up, sky_around);
 
     float cover = smoothstep(0.0, 0.10, depth) * inside;
     if (inside < 0.5 && f.screen.w > 0) { cover = 1; depth = 60; }
     if (cover > 0) {
-        float3 w = waves(world.xz, f.camera.w, depth);
+        float3 w = waves(from_centre(world.xz), f.camera.w, depth);
         float cosv = saturate(dot(w, v));
         float fresnel = 0.02 + 0.98 * pow(1 - cosv, 5);
         float3 r = reflect(-v, w);

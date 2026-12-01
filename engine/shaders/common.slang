@@ -3,7 +3,7 @@
 
 struct Frame {
     float4 view_proj[4];
-    float4 camera, right, up, forward, sun, world, screen;
+    float4 origin, camera, right, up, forward, sun, world, screen;
     uint4 atmosphere, terrain, lighting;
 };
 
@@ -37,7 +37,10 @@ float3 ray_through(float2 uv) {
     return normalize(f.forward.xyz + f.right.xyz * (n.x * f.right.w) - f.up.xyz * (n.y * f.up.w));
 }
 
-float2 world_uv(float2 xz) { return xz / push.frame.world.x + 0.5; }
+// Positions are measured from the corner of the camera's cell, so that they stay small.
+float2 from_centre(float2 xz) { return xz + push.frame.origin.xy; }
+
+float2 world_uv(float2 xz) { return from_centre(xz) / push.frame.world.x + 0.5; }
 
 float unpack_height(float v) { return push.frame.world.y + v * push.frame.world.z; }
 

@@ -204,9 +204,10 @@ int loop(SDL_Window *window, VkSurfaceKHR surface, lw::Device *d, lw::Engine *e,
         LwView view;
         lw::host_view(game, 0, &view);
         lw::Camera camera;
-        std::copy(view.position, view.position + 3, camera.position);
+        camera.position = view.position;
         camera.yaw = view.yaw;
         camera.pitch = view.pitch;
+        e->highlight = view.highlight;
         e->seconds += dt;
         e->sun_elevation = view.sun_elevation;
         e->sun_azimuth = view.sun_azimuth;
@@ -288,7 +289,7 @@ int main(int argc, char **argv) {
     if (lw::arena_create(&a, &ram, "view", size_t{4} << 30))
         content = static_cast<lw::Content *>(lw::arena_push(&a, sizeof(lw::Content), 16));
     if (content && lw::content_load(content, &a, directory, scene.seed, cache) &&
-        lw::host_open(&game, &a, library, &content->world) &&
+        lw::host_open(&game, &a, library, &content->objects) &&
         SDL_Vulkan_CreateSurface(window, d.instance, nullptr, &surface) &&
         swapchain_create(&s, d, surface, window) &&
         lw::engine_create(&e, &d, content, l.vram, s.width, s.height, lw::all_plugins,

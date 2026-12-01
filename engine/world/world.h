@@ -1,5 +1,6 @@
 #pragma once
 #include "core/memory.h"
+#include "core/position.h"
 #include "world/recipe.h"
 
 namespace lw {
@@ -15,6 +16,7 @@ struct World {
     uint8_t *material = nullptr;        // flow, moisture, sky visibility, erosion
     float size = 0, low = 0, range = 0; // metres: a side, the height of 0, and of 65535 above it
     bool sea = false;
+    Position centre = {}; // where the world sits; its height must stay 0
 };
 
 // Drainage on the coarse grid, kept only for tests.
@@ -32,7 +34,13 @@ uint64_t world_key(const Recipe &r, uint32_t seed);
 bool world_load(World *w, Arena *a, const char *path, const Recipe &r, uint32_t seed);
 bool world_save(const World *w, const char *path, const Recipe &r, uint32_t seed);
 
-float world_ground(const World *w, float x, float z); // metres
-float world_water(const World *w, float x, float z);
+float world_ground(const World *w, const Position &at); // metres
+float world_water(const World *w, const Position &at);
+
+// Everything about a place at once, for less than asking one by one.
+struct Land {
+    float ground, water, moisture, up; // up is the height of the unit normal: 1 on flat land
+};
+Land world_land(const World *w, const Position &at);
 
 } // namespace lw

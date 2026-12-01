@@ -2,6 +2,8 @@
 
 Newest first. One line per change: `- date | type | what happened, with link`.
 
+- 2026-12-01 | system | Foundations done: [positions and objects](systems/objects.md), with an [optimization run](plan-foundations.md)
+- 2026-12-01 | bug | Planted mutants exposed three holes in our tests: absolute positions, ties, and cell borders; all closed
 - 2026-12-01 | decision | Accepted [optimization runs](decisions/0014-optimization-run.md) and the [interactable world](decisions/0015-interactable-world.md); planned the [foundations](plan-foundations.md)
 - 2026-12-01 | system | Separated engine and [games](systems/games.md), with a second game as proof: [result](plan-separation.md)
 - 2026-12-01 | decision | Jolt chosen for [gameplay physics](decisions/0013-jolt.md); 64 players is the design target in [0012](decisions/0012-multiplayer.md)

@@ -168,6 +168,7 @@ struct Select {
     const Terrain *t;
     const FrameData *f;
     Node *out;
+    float origin[2]; // x and z of the camera's cell, from the centre
     uint32_t count;
 };
 
@@ -203,6 +204,10 @@ void select(Select *s, float x, float z, float size) {
         lo[1] = s->t->low_limit;
         hi[1] = s->t->high_limit;
     }
+    for (int k = 0; k < 3; k += 2) {
+        lo[k] -= s->origin[k / 2];
+        hi[k] -= s->origin[k / 2];
+    }
     if (!visible(s->f, lo, hi))
         return;
     float d2 = 0;
@@ -212,12 +217,17 @@ void select(Select *s, float x, float z, float size) {
     }
     const float split = size * reach;
     if (size > s->t->leaf && d2 < split * split) {
-        for (int k = 0; k < 4; k++)
+        // Nearest first: what it hides is then not shaded.
+        const int nearest = (s->f->camera[0] + s->origin[0] > x + size / 2 ? 1 : 0) |
+                            (s->f->camera[2] + s->origin[1] > z + size / 2 ? 2 : 0);
+        for (int i = 0; i < 4; i++) {
+            const int k = i ^ nearest;
             select(s, x + (k & 1 ? size / 2 : 0), z + (k & 2 ? size / 2 : 0), size / 2);
+        }
         return;
     }
     if (s->count < max_nodes)
-        s->out[s->count++] = {x, z, size, size * 2 * reach};
+        s->out[s->count++] = {lo[0], lo[2], size, size * 2 * reach};
 }
 
 bool create(Engine *e, void **state) {
@@ -298,8 +308,16 @@ void update(Engine *e, void *state, FrameContext *f) {
         f->data->terrain[i] = t->sampled[i];
     f->data->lighting[0] = t->sampled[4];
     f->data->lighting[2] = t->sampled[5];
-    Select s{t, f->data, static_cast<Node *>(t->nodes[f->slot].mapped), 0};
+
     const World &w = e->content->world;
+    for (int k = 0; k < 2; k++)
+        f->data->origin[k] =
+            static_cast<float>(f->camera->position.cell[k * 2] - w.centre.cell[k * 2]) * cell_size;
+    Select s{t,
+             f->data,
+             static_cast<Node *>(t->nodes[f->slot].mapped),
+             {f->data->origin[0], f->data->origin[1]},
+             0};
     f->data->world[0] = w.size;
     f->data->world[1] = w.low;
     f->data->world[2] = w.range;

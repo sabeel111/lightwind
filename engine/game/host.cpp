@@ -7,24 +7,37 @@
 namespace lw {
 namespace {
 
-float ground(void *engine, float x, float z) {
-    return world_ground(static_cast<const World *>(engine), x, z);
+Objects *of(void *engine) { return static_cast<Objects *>(engine); }
+
+float ground(void *e, const LwPosition *at) { return world_ground(of(e)->world, *at); }
+float water(void *e, const LwPosition *at) { return world_water(of(e)->world, *at); }
+uint64_t look(void *e, const LwPosition *from, const float direction[3], float reach,
+              float radius) {
+    return objects_ray(of(e), *from, direction, reach, radius).id;
 }
-float water(void *engine, float x, float z) {
-    return world_water(static_cast<const World *>(engine), x, z);
+uint32_t near_to(void *e, const LwPosition *at, float radius, uint64_t *ids, uint32_t max) {
+    return objects_near(of(e), *at, radius, ids, max);
+}
+int get(void *e, uint64_t id, LwObject *out) { return objects_get(of(e), id, out); }
+int move(void *e, uint64_t id, const LwPosition *to, const float rotation[4]) {
+    return objects_move(of(e), id, *to, rotation);
+}
+int remove(void *e, uint64_t id) { return objects_remove(of(e), id); }
+uint64_t make(void *e, uint32_t kind, const LwPosition *at, const float rotation[4], float scale) {
+    return objects_make(of(e), kind, *at, rotation, scale);
 }
 
 } // namespace
 
-bool host_open(GameHost *h, Arena *a, const char *path, const World *w) {
+bool host_open(GameHost *h, Arena *a, const char *path, Objects *objects) {
     *h = {};
     h->library = os_library_open(path);
     if (!h->library) {
         std::fprintf(stderr, "game: cannot load %s\n", path);
         return false;
     }
-    const auto get = reinterpret_cast<LwGetGame>(os_library_symbol(h->library, "lw_game"));
-    const LwGame *g = get ? get() : nullptr;
+    const auto entry = reinterpret_cast<LwGetGame>(os_library_symbol(h->library, "lw_game"));
+    const LwGame *g = entry ? entry() : nullptr;
     if (!g || g->version != LW_GAME_VERSION || !g->state_bytes || !g->start || !g->step ||
         !g->view) {
         std::fprintf(stderr, "game: %s is not a game for this version of the engine\n", path);
@@ -38,7 +51,9 @@ bool host_open(GameHost *h, Arena *a, const char *path, const World *w) {
         return false;
     }
     h->game = g;
-    h->services = {const_cast<World *>(w), ground, water};
+    h->objects = objects;
+    h->services = {objects, objects->world->centre, ground, water, look, near_to, get, move, remove,
+                   make};
     std::memset(h->now, 0, g->state_bytes);
     g->start(h->now, &h->services);
     std::memcpy(h->before, h->now, g->state_bytes);

@@ -6,7 +6,7 @@
 namespace {
 
 struct Glider {
-    float position[3];
+    LwPosition position;
     float yaw, pitch, bank, speed;
 };
 
@@ -21,9 +21,10 @@ void start(void *state, const LwServices *s) {
     auto *g = static_cast<State *>(state);
     for (int i = 0; i < LW_MAX_PLAYERS; i++) {
         Glider &p = g->gliders[i];
-        p.position[0] = -2600 + 30 * static_cast<float>(i % 8);
-        p.position[2] = 3800 + 30 * static_cast<float>(i / 8);
-        p.position[1] = s->ground(s->engine, p.position[0], p.position[2]) + 120;
+        p.position = s->centre;
+        lw_move(&p.position, -2600 + 30 * static_cast<float>(i % 8), 0,
+                3800 + 30 * static_cast<float>(i / 8));
+        lw_set_height(&p.position, s->ground(s->engine, &p.position) + 120);
         p.yaw = 0.6f;
         p.speed = 45;
     }
@@ -43,12 +44,11 @@ void step(void *state, const LwInput *inputs, uint32_t players, const LwServices
                         0.8f);
         // Diving gains speed and climbing spends it.
         p.speed = clamp(p.speed - sinf(p.pitch) * 9.8f * dt - (p.speed - 40) * 0.05f * dt, 18, 140);
-        p.position[0] += sinf(p.yaw) * cosf(p.pitch) * p.speed * dt;
-        p.position[1] += sinf(p.pitch) * p.speed * dt;
-        p.position[2] -= cosf(p.yaw) * cosf(p.pitch) * p.speed * dt;
-        const float floor = s->ground(s->engine, p.position[0], p.position[2]) + 4;
-        if (p.position[1] < floor) {
-            p.position[1] = floor;
+        lw_move(&p.position, sinf(p.yaw) * cosf(p.pitch) * p.speed * dt,
+                sinf(p.pitch) * p.speed * dt, -cosf(p.yaw) * cosf(p.pitch) * p.speed * dt);
+        const float floor = s->ground(s->engine, &p.position) + 4;
+        if (lw_height(&p.position) < floor) {
+            lw_set_height(&p.position, floor);
             p.pitch = p.pitch < 0.1f ? 0.1f : p.pitch;
         }
     }
@@ -61,8 +61,10 @@ void view(const void *before, const void *now, float between, uint32_t player, L
     const Glider &a = static_cast<const State *>(before)->gliders[player];
     const Glider &b = static_cast<const State *>(now)->gliders[player];
     auto mix = [between](float x, float y) { return x + (y - x) * between; };
-    for (int i = 0; i < 3; i++)
-        out->position[i] = mix(a.position[i], b.position[i]);
+    float step[3];
+    lw_between(&a.position, &b.position, step);
+    out->position = a.position;
+    lw_move(&out->position, step[0] * between, step[1] * between, step[2] * between);
     out->yaw = mix(a.yaw, b.yaw);
     out->pitch = mix(a.pitch, b.pitch);
     const float hours = static_cast<const State *>(now)->hours;

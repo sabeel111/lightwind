@@ -35,3 +35,49 @@ that is saved, compared or sent. Ids come from the cell and slot, so every machi
 ## Optimization runs
 
 Benchmarks first, then changes, with every result recorded here.
+
+## Result (2026-12-01): done
+
+RTX 3050 Laptop and Ryzen 5 5600H, release build, 1080p, 1200 frames over five cameras unless
+said otherwise. Commands: `build/release/bench` and `lightwind run --game games/first_light
+--frames 1200 --measure`.
+
+| Exit | Result |
+|---|---|
+| Far walk | 100,000 steps at 0, 102 km and 1,280,000 km: bit for bit the same |
+| Far render | 0 of 1,920x1080 pixels differ 100 km away, in five views; one is in the gate |
+| Cache never shows | 3,000 random searches and changes, against a cache that keeps forgetting |
+| Replay | 64 players, objects included, identical; one run saved and restored half way |
+| Bytes an object | 30.8 (budget 32); untouched and unloaded: 0; touched: 48 and its links |
+| Looking | 0.6 to 0.9 us (budget 10) |
+| Objects plugin, GPU | 0.07 ms median, 0.19 p99 (budget 3) |
+
+### Optimization run
+
+| Tried | Before | After | Kept |
+|---|---|---|---|
+| Blocks of 32, not 64 | 36.4 bytes, look 0.51 us | 30.8 bytes, look 0.61 us | yes |
+| Skip material layers that do not show | terrain 4.96 ms | 5.02 ms | no |
+| One land sample for each candidate | load 21.2 us a cell | 18.8 us | yes |
+| Do not visit cells off screen | objects CPU 1.24 ms, p99 6.4 | 0.07 ms, p99 1.0 | yes |
+| **Draw terrain nearest first** | **terrain 5.02 ms** | **2.90 ms** | yes |
+| Fine noise only near | 2.90 ms | 3.06 ms | no |
+| Anisotropy 4, not 8 | p99 4.56 ms | p99 3.86 ms | no: it costs quality |
+
+Frame: 5.83 ms median, 8.07 p99 before the foundations; **3.93 and 5.12 after**, with objects.
+Integrated Radeon: 20.2 ms median in checkpoint 1; 15.4 now (p99 22.6, over the budget).
+
+Position formats, to metres from a camera: cells 1.5 ns, doubles 2.3 ns, fixed point 3.9 ns,
+objects in blocks 0.32 ns.
+
+Eight times the density: 0.45 ms GPU median and 1.03 p99, within budget.
+
+## Known faults
+
+- Loading takes up to 1 ms a frame on the main thread, so objects appear late when moving
+  fast. At eight times the density the Radeon run had a CPU spike of 40 ms; its cause is unknown.
+- At most 65,536 changed objects, kept for ever. At most 131,072 drawn of each mesh.
+- Objects cast no shadows, do not collide, and fall nowhere: that is for physics.
+- Carried objects can pass through each other. Two players can hold the same object.
+- Reach and size are spheres, even for logs and slabs.
+- Player input, picking up and highlighting were tested by replay and not by hand.
