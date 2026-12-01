@@ -38,6 +38,7 @@ void step(void *state, const LwInput *inputs, uint32_t players, const LwServices
         Glider &p = g->gliders[i];
         const int turn = lw_bit(in.held, LW_KEY_D) - lw_bit(in.held, LW_KEY_A);
         const int lift = lw_bit(in.held, LW_KEY_S) - lw_bit(in.held, LW_KEY_W);
+        s->attend(s->engine, &p.position);
         p.bank += (static_cast<float>(turn) - p.bank) * clamp(dt * 3, 0, 1);
         p.yaw += p.bank * dt * 0.8f + in.look[0] * .0012f;
         p.pitch = clamp(p.pitch + static_cast<float>(lift) * dt * 0.7f - in.look[1] * .0012f, -1.2f,

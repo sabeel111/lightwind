@@ -208,6 +208,7 @@ int loop(SDL_Window *window, VkSurfaceKHR surface, lw::Device *d, lw::Engine *e,
         camera.yaw = view.yaw;
         camera.pitch = view.pitch;
         e->highlight = view.highlight;
+        e->between = static_cast<float>(game->owed * LW_TICKS_PER_SECOND);
         e->seconds += dt;
         e->sun_elevation = view.sun_elevation;
         e->sun_azimuth = view.sun_azimuth;
@@ -291,7 +292,7 @@ int main(int argc, char **argv) {
         content = static_cast<lw::Content *>(lw::arena_push(&a, sizeof(lw::Content), 16));
     e.jobs = &jobs;
     if (content && lw::content_load(content, &a, directory, scene.seed, cache, &jobs) &&
-        lw::host_open(&game, &a, library, &content->objects) &&
+        lw::host_open(&game, &a, library, &content->objects, &jobs) &&
         SDL_Vulkan_CreateSurface(window, d.instance, nullptr, &surface) &&
         swapchain_create(&s, d, surface, window) &&
         lw::engine_create(&e, &d, content, l.vram, s.width, s.height, lw::all_plugins,
@@ -300,10 +301,10 @@ int main(int argc, char **argv) {
             "click to look around | Esc releases the mouse | F11 fullscreen | Ctrl+Q quits\n");
         code = loop(window, surface, &d, &e, &s, &game, dog, quit_after);
     }
-    lw::host_close(&game);
     if (d.device)
         vkDeviceWaitIdle(d.device);
     lw::engine_destroy(&e);
+    lw::host_close(&game);
     if (content)
         lw::objects_destroy(&content->objects);
     lw::jobs_destroy(&jobs);

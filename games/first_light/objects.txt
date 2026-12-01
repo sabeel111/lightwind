@@ -20,6 +20,7 @@ scale 0.5 2.4
 sink 0.22
 
 object bush
+solid 0
 shape bush
 size 1.5 1.15 1.4
 mass 12
@@ -32,6 +33,7 @@ scale 0.4 1.5
 sink 0.12
 
 object log
+friction 0.7
 shape log
 size 3.2 0.42 0.42
 mass 260

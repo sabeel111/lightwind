@@ -406,6 +406,28 @@ float bilinear(const World *w, const uint16_t *v, const Position &p) {
     return w->low + h / 65535 * w->range;
 }
 
+// The surface that is drawn: its corners lie between texels, and each square is two triangles.
+float surface(const World *w, float fx, float fz) {
+    const float gx = std::floor(std::clamp(fx, 0.0f, static_cast<float>(world_texels)));
+    const float gz = std::floor(std::clamp(fz, 0.0f, static_cast<float>(world_texels)));
+    const auto x = static_cast<int32_t>(gx), z = static_cast<int32_t>(gz);
+    const float tx = std::clamp(fx - gx, 0.0f, 1.0f), tz = std::clamp(fz - gz, 0.0f, 1.0f);
+    const float a = world_corner(w, x, z), d = world_corner(w, x + 1, z + 1);
+    if (tz >= tx) {
+        const float c = world_corner(w, x, z + 1);
+        return a + (c - a) * tz + (d - c) * tx;
+    }
+    const float b = world_corner(w, x + 1, z);
+    return a + (b - a) * tx + (d - b) * tz;
+}
+
+float surface_at(const World *w, const Position &p) {
+    const float scale = world_texels / w->size;
+    return surface(
+        w, (position_from(p, w->centre.cell, 0) - w->centre.local[0] + w->size / 2) * scale,
+        (position_from(p, w->centre.cell, 2) - w->centre.local[2] + w->size / 2) * scale);
+}
+
 struct Header {
     char magic[4];
     uint32_t texels;
@@ -428,7 +450,18 @@ template <typename F> bool each_field(F f, const World *w) {
 
 } // namespace
 
-float world_ground(const World *w, const Position &at) { return bilinear(w, w->height, at); }
+float world_corner(const World *w, int32_t x, int32_t z) {
+    constexpr int32_t m = world_texels - 1;
+    const auto x0 = static_cast<size_t>(std::clamp(x - 1, 0, m)),
+               x1 = static_cast<size_t>(std::clamp(x, 0, m));
+    const size_t z0 = static_cast<size_t>(std::clamp(z - 1, 0, m)) * world_texels,
+                 z1 = static_cast<size_t>(std::clamp(z, 0, m)) * world_texels;
+    const uint32_t sum =
+        uint32_t{w->height[z0 + x0]} + w->height[z0 + x1] + w->height[z1 + x0] + w->height[z1 + x1];
+    return w->low + static_cast<float>(sum) / (65535 * 4) * w->range;
+}
+
+float world_ground(const World *w, const Position &at) { return surface_at(w, at); }
 float world_water(const World *w, const Position &at) { return bilinear(w, w->water, at); }
 
 Land world_land(const World *w, const Position &p) {
@@ -436,13 +469,12 @@ Land world_land(const World *w, const Position &p) {
     auto mix = [&](auto f) {
         return lerp(lerp(f(a.at[0]), f(a.at[1]), a.x), lerp(f(a.at[2]), f(a.at[3]), a.x), a.z);
     };
-    const float ground = mix([&](size_t i) { return static_cast<float>(w->height[i]); });
     const float water = mix([&](size_t i) { return static_cast<float>(w->water[i]); });
     const float wet = mix([&](size_t i) { return static_cast<float>(w->material[i * 4 + 1]); });
     const size_t n = a.at[a.x > .5f ? (a.z > .5f ? 3 : 1) : (a.z > .5f ? 2 : 0)];
     const float nx = static_cast<float>(w->normal[n * 2]) / 32767,
                 nz = static_cast<float>(w->normal[n * 2 + 1]) / 32767;
-    return {w->low + ground / 65535 * w->range, w->low + water / 65535 * w->range, wet / 255,
+    return {surface_at(w, p), w->low + water / 65535 * w->range, wet / 255,
             std::sqrt(std::max(0.0f, 1 - nx * nx - nz * nz))};
 }
 

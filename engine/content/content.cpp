@@ -186,7 +186,7 @@ bool kinds_load(Kinds *k, const char *path) {
                 good = numbers(l, now->size, 3) && now->size[0] > 0 && now->size[1] > 0 &&
                        now->size[2] > 0;
             else if (is(l, "mass"))
-                good = numbers(l, &now->mass, 1);
+                good = numbers(l, &now->mass, 1) && now->mass > 0;
             else if (is(l, "color"))
                 good = numbers(l, now->color[0], 6);
             else if (is(l, "per_hectare"))
@@ -201,6 +201,12 @@ bool kinds_load(Kinds *k, const char *path) {
             else if (is(l, "scale"))
                 good = numbers(l, now->scale, 2) && now->scale[0] > 0 &&
                        now->scale[1] >= now->scale[0] && now->scale[1] < 15;
+            else if (is(l, "solid"))
+                good = numbers(l, &now->solid, 1);
+            else if (is(l, "friction"))
+                good = numbers(l, &now->friction, 1) && now->friction >= 0;
+            else if (is(l, "bounce"))
+                good = numbers(l, &now->bounce, 1) && now->bounce >= 0 && now->bounce <= 1;
             else if (is(l, "sink"))
                 good = numbers(l, &now->sink, 1);
         }

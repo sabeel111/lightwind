@@ -264,7 +264,7 @@ bool create(Engine *e, void **state) {
     for (uint32_t y = 0; y < quads; y++)
         for (uint32_t x = 0; x < quads; x++) {
             const auto i = static_cast<uint16_t>(y * (quads + 1) + x);
-            for (const uint32_t k : {0u, quads + 1, 1u, 1u, quads + 1, quads + 2})
+            for (const uint32_t k : {0u, quads + 1, quads + 2, 0u, quads + 2, 1u})
                 *index++ = static_cast<uint16_t>(i + k);
         }
     make_bounds(t, w);

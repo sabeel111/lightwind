@@ -152,7 +152,7 @@ bool test_save_and_restore(Setup *s) {
     std::memcpy(saved, s->many.loose, sizeof(lw::Loose) * count);
     uint64_t moved = 0;
     for (uint32_t i = 0; i < count && !moved; i++)
-        if (!saved[i].removed && !(saved[i].id >> 63))
+        if (!(saved[i].flags & lw::loose_removed) && !(saved[i].id >> 63))
             moved = saved[i].id;
     LwObject now, before, again;
     REQUIRE(lw::objects_get(&s->many, moved, &now));

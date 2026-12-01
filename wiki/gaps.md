@@ -10,18 +10,6 @@ What we know is missing or wrong, and when to deal with it. **Read this before s
 piece of work.** Add to it when one is found; when one is closed, move it to the end with a
 link. Pages of systems hold the details; this page holds the order.
 
-## During Jolt
-
-| Gap | Why then |
-|---|---|
-| Touched objects are kept for ever, 65,536 at most; when full, nothing more can be moved | Physics touches thousands. Needs a rule for forgetting, and for being full |
-| `gather_loose` walks every touched object each frame | Same |
-| Objects have no owner: two players can hold one | Carrying becomes a joint, which needs a holder. Only the single-player shape is needed now |
-| Anything can be lifted, whatever its mass | Strength comes with joints |
-| Reach and size are spheres, even for logs and slabs | Physics brings real shapes |
-| Objects do not fall, collide or block; players are not bodies | It is what Jolt is for |
-| Positions and physics: local origins or doubles | The experiment that begins Jolt |
-
 ## After Jolt, before the forest
 
 | Gap | Why then |
@@ -32,6 +20,8 @@ link. Pages of systems hold the details; this page holds the order.
 | Undeclared access by a plugin is not stopped; resource ids are visible to all | Same |
 | No upload ring, and one GPU allocation for each resource | Streaming will need them |
 | Objects cast no shadows | They appear to float |
+| Jolt's memory is counted, but not refused nor in the RAM budget | Same rule |
+| Objects have no owner: two can hold one | Enough for one player |
 
 ## When Windows becomes a target
 
@@ -50,6 +40,10 @@ link. Pages of systems hold the details; this page holds the order.
 
 | Gap | Note |
 |---|---|
+| Thin things can be passed through at great speed; sunken things pop up a little | Physics |
+| Nothing floats or is slowed by water | Water work |
+| No joints, vehicles, riding or ragdolls; a person is an unseen capsule | When a game needs them. Riding is wanted |
+| A CPU with AVX2 is required | Since Jolt |
 | Near ground is soft; river banks step at 4 m | Forest and material work |
 | Shade uses constants tuned by eye | Lighting work |
 | Land past the edge of a sealess world smears | Looks bad, breaks nothing |
@@ -63,16 +57,19 @@ link. Pages of systems hold the details; this page holds the order.
 | Cache holds about 2 million objects; denser worlds keep reloading | Found at 8 times the density |
 | VRAM of drivers is not counted; integrated GPUs count RAM twice | |
 | No image is compared to a reference; mesh cracks are excluded by arithmetic only | |
-| Input, picking up and resizing have no automated test | |
+| Resizing the window and the mouse have no automated test | Picking up is played by a script |
 | No CI: the gate runs on one machine. Leak detection is off | Before contributors |
 | The boundary check works by names and includes | |
 | Shader formatting is unchecked; `probe` does not escape names | |
 
 ## Open questions for the owner
 
-Those in [vision](vision.md), and: should a change ever be forgotten while a player could notice?
+Those in [vision](vision.md).
 
 ## Closed
 
 - Loading on the main thread, and the 40 ms spike: [jobs](plan-jobs-physics.md).
 - Game content in engine code: [separation](plan-separation.md).
+- Touched objects kept for ever, lifting anything, spheres for reach, nothing falling or
+  blocking, and how physics handles distance: [physics](systems/physics.md), and
+  [0017](decisions/0017-forgetting.md).

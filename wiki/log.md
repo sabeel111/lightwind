@@ -2,6 +2,9 @@
 
 Newest first. One line per change: `- date | type | what happened, with link`.
 
+- 2026-12-02 | system | [Physics](systems/physics.md) done: distance experiment, Jolt, people, strength, forgetting, [optimization run](plan-jobs-physics.md)
+- 2026-12-02 | bug | Five found on the way: restores, height fields, pebbles stopping boulders, a hidden limit, three grounds. See [the result](plan-jobs-physics.md)
+- 2026-12-02 | decision | Accepted [what the world remembers](decisions/0017-forgetting.md)
 - 2026-12-01 | docs | Collected every known [gap](gaps.md); corrected an unproven claim that machines agree on object ids
 - 2026-12-01 | decision | [Multiplayer is a later expansion](decisions/0016-multiplayer-later.md)
 - 2026-12-01 | system | [Jobs](systems/jobs.md) done, with an [optimization run](plan-jobs-physics.md); the gate fell from 10 to 3 minutes

@@ -16,6 +16,9 @@ same engine. Run `lightwind` alone for its options.
 - Exit 0 only if nothing failed: budgets, validation, safety stops, GPU errors.
 - The same frame on the same GPU and build gives an identical image.
 
+- `--library FILE --script FILE` with `run`: plays the game, one tick a frame, as a text file says,
+  so an agent can see what a player would. Format: `Script` in `apps/lightwind.cpp`; example:
+  `games/first_light/physics.play`.
 - `lightwind replay`: steps a game twice without a GPU and fails unless the states are equal.
 
 Viewer: click to look, Esc releases the mouse, F11, Ctrl+Q quits. All other keys belong to the

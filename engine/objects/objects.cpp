@@ -274,7 +274,7 @@ Block *slot_of(Objects *o, uint64_t id, uint32_t *slot, uint32_t *index) {
 uint32_t loosen(Objects *o, uint64_t id) {
     const uint32_t known = find_loose(o, id);
     if (known != none)
-        return o->loose[known].removed ? none : known;
+        return (o->loose[known].flags & loose_removed) ? none : known;
     uint32_t slot, index;
     Block *b = slot_of(o, id, &slot, &index);
     if (!b || o->loose_count == o->loose_capacity)
@@ -286,6 +286,7 @@ uint32_t loosen(Objects *o, uint64_t id) {
     lw_set_height(&l.position, b->y[slot]);
     l.rotation = b->rotation[slot];
     l.kind_scale = b->kind_scale[slot];
+    o->moved_tick[o->loose_count] = 0;
     b->alive &= ~(1u << slot);
     o->version[index]++;
     link_home(o, o->loose_count);
@@ -313,7 +314,8 @@ void each_cell(Objects *o, const Position &at, const float low[2], const float h
             for (uint32_t i = o->here_head[cell_hash(x, z) & o->loose_mask]; i != none;
                  i = o->here_next[i]) {
                 const Loose &l = o->loose[i];
-                if (!l.removed && l.position.cell[0] == x && l.position.cell[2] == z)
+                if (!(l.flags & loose_removed) && l.position.cell[0] == x &&
+                    l.position.cell[2] == z)
                     g(l);
             }
         }
@@ -378,6 +380,11 @@ bool objects_create(Objects *o, Arena *a, const World *w, const Kinds *k, uint32
     o->here_head = ints(loose_buckets);
     o->home_next = ints(max_loose);
     o->here_next = ints(max_loose);
+    o->moved_tick = ints(max_loose);
+    o->before = static_cast<Before *>(arena_push(a, sizeof(Before) * max_loose, 16));
+    if (!o->moved_tick || !o->before)
+        return false;
+    std::memset(o->moved_tick, 0, size_t{max_loose} * 4);
     if (!o->blocks || !o->free_blocks || !o->version || !o->cells || !o->buckets || !o->loose ||
         !o->home_head || !o->here_head || !o->home_next || !o->here_next)
         return false;
@@ -583,7 +590,7 @@ bool objects_get(Objects *o, uint64_t id, LwObject *out) {
     uint32_t rotation, packed, slot, index;
     const uint32_t l = find_loose(o, id);
     if (l != none) {
-        if (o->loose[l].removed)
+        if ((o->loose[l].flags & loose_removed))
             return false;
         out->position = o->loose[l].position;
         rotation = o->loose[l].rotation;
@@ -619,11 +626,91 @@ bool objects_move(Objects *o, uint64_t id, const Position &to, const float rotat
     return true;
 }
 
+bool objects_carry(Objects *o, uint64_t id, const Position &to, uint32_t rotation) {
+    const uint32_t i = find_loose(o, id);
+    if (i == none || (o->loose[i].flags & loose_removed))
+        return false;
+    Loose &l = o->loose[i];
+    o->before[i] = {l.position, l.rotation};
+    o->moved_tick[i] = o->tick;
+    if (l.position.cell[0] != to.cell[0] || l.position.cell[2] != to.cell[2]) {
+        unlink_here(o, i);
+        l.position = to;
+        link_here(o, i);
+    }
+    l.position = to;
+    l.rotation = rotation;
+    return true;
+}
+
+bool objects_keep(Objects *o, uint64_t id) {
+    const uint32_t i = loosen(o, id);
+    if (i == none)
+        return false;
+    o->loose[i].flags |= loose_kept;
+    return true;
+}
+
+bool objects_forget(Objects *o, uint64_t id) {
+    const uint32_t i = find_loose(o, id);
+    if (i == none || o->loose[i].flags)
+        return false;
+    auto unlink_home = [o](uint32_t k) {
+        uint32_t *link = &o->home_head[home_hash(o->loose[k].id) & o->loose_mask];
+        while (*link != k)
+            link = &o->home_next[*link];
+        *link = o->home_next[k];
+    };
+    unlink_here(o, i);
+    unlink_home(i);
+    const uint32_t last = --o->loose_count;
+    if (i != last) { // the last record takes its place
+        unlink_here(o, last);
+        unlink_home(last);
+        o->loose[i] = o->loose[last];
+        o->before[i] = o->before[last];
+        o->moved_tick[i] = o->moved_tick[last];
+        link_here(o, i);
+        link_home(o, i);
+    }
+    if (const Cell *c = find_cell(o, id_x(id), id_z(id))) { // it grows back at once where it was
+        const auto slot = static_cast<uint32_t>(id & (max_slots - 1)) - 1;
+        uint32_t b = c->first;
+        for (uint32_t skip = slot / block_objects; skip && b != no_block; skip--)
+            b = o->blocks[b].next;
+        if (b != no_block) {
+            o->blocks[b].alive |= 1u << (slot % block_objects);
+            o->version[b]++;
+        }
+    }
+    return true;
+}
+
+Loose *objects_loose(Objects *o, uint64_t id, bool touch) {
+    const uint32_t i = touch ? loosen(o, id) : find_loose(o, id);
+    return i == none || (o->loose[i].flags & loose_removed) ? nullptr : &o->loose[i];
+}
+
+uint32_t objects_loose_in(const Objects *o, int32_t x, int32_t z) {
+    return o->here_head[cell_hash(x, z) & o->loose_mask];
+}
+
+void objects_home(uint64_t id, int32_t *x, int32_t *z) {
+    *x = id_x(id);
+    *z = id_z(id);
+}
+
+bool objects_was_made(uint64_t id) { return id & made_bit; }
+
+uint64_t objects_id(const Block &b, uint32_t slot) {
+    return make_id(b.cell[0], b.cell[1], b.first_slot + slot);
+}
+
 bool objects_remove(Objects *o, uint64_t id) {
     const uint32_t i = loosen(o, id);
     if (i == none)
         return false;
-    o->loose[i].removed = 1;
+    o->loose[i].flags |= loose_removed;
     return true;
 }
 
@@ -633,7 +720,9 @@ uint64_t objects_make(Objects *o, uint32_t kind, const Position &at, const float
         return 0;
     Loose &l = o->loose[o->loose_count];
     std::memset(&l, 0, sizeof l);
+    o->moved_tick[o->loose_count] = 0;
     l.id = made_bit | ++o->made;
+    l.flags = loose_kept;
     l.position = at;
     l.rotation = rotation_pack(rotation);
     // Searches look no further than the widest object, so none may be wider.

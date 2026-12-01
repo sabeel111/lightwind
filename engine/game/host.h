@@ -2,6 +2,7 @@
 #include "core/memory.h"
 #include "game/game.h"
 #include "objects/objects.h"
+#include "physics/physics.h"
 
 namespace lw {
 
@@ -11,12 +12,13 @@ struct GameHost {
     void *library = nullptr;
     void *before = nullptr, *now = nullptr; // the last two states
     Objects *objects = nullptr;
+    Physics *physics = nullptr;
     LwServices services = {};
     uint64_t tick = 0;
     double owed = 0; // seconds not yet simulated
 };
 
-bool host_open(GameHost *h, Arena *a, const char *library_path, Objects *objects);
+bool host_open(GameHost *h, Arena *a, const char *library_path, Objects *objects, Jobs *jobs);
 void host_close(GameHost *h);
 void host_tick(GameHost *h, const LwInput *inputs, uint32_t players);
 

@@ -105,6 +105,7 @@ struct Engine {
     float sun_elevation = 0.5f, sun_azimuth = 1.0f; // radians
     float seconds = 0;
     bool wait_for_loading = false; // never show a world that is still loading
+    float between = 1;             // how far between the last two ticks to draw moving things
     uint64_t highlight = 0;        // an object to light up
 };
 

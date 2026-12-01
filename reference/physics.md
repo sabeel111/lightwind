@@ -18,8 +18,9 @@ Searched 2026-12-01.
 | Fracture | none; constraints can break [A] | not mentioned |
 | Allocator and jobs | supplied by the application [A] | threading hooks [P] |
 
-The cost of doubles in Jolt is unresolved: a machine summary gives both 5-10% and more than
-2x. Jolt 5.6.0 notes claim up to 40% faster and 70% less memory, scene dependent.
+**Measured by us [M]: doubles cost about 2%** (1,000 hulls, Jolt 5.7.0). A machine summary had
+given both 5-10% and more than 2x. It also said cross-platform determinism had stopped being an
+option in 5.7.0; the option is still there. Jolt 5.6.0 notes claim up to 40% faster and 70% less memory, scene dependent.
 The [Horizon talk](https://gdcvault.com/play/1027560/Architecting-Jolt-Physics-for-Horizon)
 [Q] reports doubled simulation rate for less CPU time; its slides could not be read.
 No independent comparison of the two was found.

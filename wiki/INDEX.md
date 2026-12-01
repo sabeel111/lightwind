@@ -35,9 +35,11 @@ Start here and follow only what the task needs.
 - [0014 Optimization runs](decisions/0014-optimization-run.md): every feature ends with one
 - [0015 Interactable world](decisions/0015-interactable-world.md)
 - [0016 Multiplayer is a later expansion](decisions/0016-multiplayer-later.md)
+- [0017 What the world remembers](decisions/0017-forgetting.md)
 
 **Systems**
 - [Core](systems/core.md): arenas, handles, safety limits, platform layer
+- [Physics](systems/physics.md): Jolt, what is simulated, coming loose, forgetting
 - [Jobs](systems/jobs.md): one pool for every core
 - [Gate](systems/gate.md): what `./check` proves, and its gaps
 - [Positions and objects](systems/objects.md)

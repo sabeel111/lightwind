@@ -24,14 +24,13 @@ Every core, one pool, no other threads except the watchdog.
 4. The 40 ms spike seen on the Radeon at eight times the density is explained.
 5. An optimization run: overhead, scaling, and every attempt recorded.
 
-## Part 2: Jolt (not started)
+## Part 2: Jolt (done 2026-12-02; what changed is below)
 
 1. Pin a release; build it with our flags where it allows, our allocator and our jobs.
 2. **Awake means loose.** Untouched objects give physics static shapes near players only. Being
    pushed makes an object loose; coming to rest lets it sleep, still loose.
 3. Terrain as height field tiles around each group of bodies, made from the world.
-4. Positions: each active region simulates around its own origin cell, in floats. Two regions
-   that meet merge. Experiment before choosing between that and Jolt's doubles.
+4. Positions: an experiment chooses between local origins and Jolt's doubles.
 5. Characters that walk, climb slopes and push. Carrying becomes a joint, with strength.
 6. The simulation stays a fixed step, without a GPU, identical in replay, and can be saved.
 
@@ -73,3 +72,67 @@ independent work runs 9 to 10.7 times faster on 12 threads.
 - The simulation itself runs on one thread. Looking at an unloaded cell generates it at once.
 - Waiting spins and yields; it does not sleep.
 - Not run on Windows, nor on a machine with more than 12 threads.
+
+## Part 2 result (2026-12-02): done
+
+Jolt 5.7.0, pinned by hash. Ryzen 5 5600H, release build.
+
+### The experiment: distance
+
+1,000 rolling hulls, 600 steps, floats against Jolt's doubles, at 0, 8, 33, 102 and 1,000 km:
+
+| | 0 km | 102 km | 1,000 km |
+|---|---|---|---|
+| Floats | 1.00 ms, at rest | 1.36 ms, trembling at 0.02 m/s | 1.43 ms, wandering at 0.5 m/s |
+| Doubles | 1.07 ms, at rest | 1.06 ms, at rest | 1.11 ms, at rest |
+
+**Doubles**, for about 2%. Local origins, with regions that meet and merge, are not needed. Our
+notes had feared up to twice the cost. Physics measures from the centre of the world, so where
+the world sits changes nothing.
+
+### Exit
+
+| Wanted | Result |
+|---|---|
+| Fall, roll, stack, collide | tested; eight crates stand in a stack |
+| Stand on a boulder, and not lift it | tested |
+| Replay with 64 players | identical with 22,000 objects changed, restored half way into a new physics |
+| 1,000 awake under 4 ms | 0.65 ms median, 1.1 p99 |
+
+4,000 awake: 5.0 ms. Walking one person: 6 us. Looking: 1 us. Nothing awake: about 1 us.
+Moving at 15 m/s through the world: p99 0.08 ms, at most 0.35.
+
+### Optimization run
+
+| Tried | Before | After | Kept |
+|---|---|---|---|
+| Scratch of 16 MiB that may overflow, not a fixed 64 | 78 MiB held | 30 MiB, same speed | yes |
+| Scratch of 8 MiB | - | 22 MiB, p99 at 4,000 worse | no |
+| Reading bodies back on every core | 0.73 ms at 1,000 | 0.65 ms | yes |
+| The simple meshes as hulls | 0.73 ms | 0.49 ms | no: things would not touch where they seem to |
+| Hulls simplified within 2 to 7% | 0.65 ms | within noise | no |
+| Jolt's sweep for small fast bodies | - | - | no: see below |
+
+### What went wrong, and why
+
+- **A restored run differed by one stone in 37,000.** The theory was the walkers' hidden state;
+  it was not. Jolt's sweep takes the first of two equal hits its tree finds, and the tree differs
+  after a restore. Things that end a step below the ground are put back on it instead.
+- **Reading outside a height field** when its size is not a power of two. Found by Jolt's
+  assertions, in debug builds only. Tiles are 32 samples.
+- **A pebble stopped a boulder dead.** What never moved was a wall for one step. A blow hard
+  enough to free something now passes through, and momentum is shared. A test that would not
+  pass exposed it.
+- **At most 4,096 objects of a cell were woken**, chosen before sorting. No limit now.
+- **The game said "carrying" of a stone too heavy to lift, and walking began under a river.** No
+  test could tell; looking did. Scripted play was added so that agents can look.
+- **The ground was three surfaces:** drawn, asked about and solid. It is one now.
+
+## Known faults of part 2
+
+- What is swept through thin things at great speed may pass through them.
+- Objects half sunk in the ground pop up a little when they come loose.
+- Water does not slow or float anything. Joints, vehicles, riding and ragdolls: none yet.
+- A person is a capsule, cannot crouch or be knocked over, and is not seen.
+- Requires a CPU with AVX2.
+- Jolt's allocations are counted but not refused, and are outside the RAM budget.

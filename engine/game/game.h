@@ -12,7 +12,7 @@
 extern "C" {
 #endif
 
-#define LW_GAME_VERSION 3
+#define LW_GAME_VERSION 4
 #define LW_CELL_SIZE 64.0f
 #define LW_TICKS_PER_SECOND 60
 #define LW_MAX_PLAYERS 64
@@ -20,8 +20,10 @@ extern "C" {
 // Keys are USB HID usage numbers, the same on every platform.
 enum {
     LW_KEY_A = 4,
+    LW_KEY_B = 5,
     LW_KEY_D = 7,
     LW_KEY_E = 8,
+    LW_KEY_F = 9,
     LW_KEY_G = 10,
     LW_KEY_S = 22,
     LW_KEY_T = 23,
@@ -115,6 +117,19 @@ typedef struct {
     int (*remove)(void *engine, uint64_t id);
     uint64_t (*make)(void *engine, uint32_t kind, const LwPosition *at, const float rotation[4],
                      float scale);
+
+    // Physics. Nothing is simulated except near the places a game attends to in each step.
+    void (*attend)(void *engine, const LwPosition *at);
+    // Walks a person: 1.8 m tall and 0.3 m in radius, with feet at `feet`. `velocity` is kept by
+    // the game between steps. `want` is where to go, in metres a second; `jump` is the speed to
+    // leave the ground with, or 0. Returns 1 while standing on something.
+    int (*walk)(void *engine, uint32_t player, LwPosition *feet, float velocity[3],
+                const float want[2], float jump, float dt);
+    // Pulls an object to a place with at most `strength` newtons. Call it in every step while
+    // it is held. Returns 0 if there is no such object.
+    int (*hold)(void *engine, uint64_t id, const LwPosition *to, float strength);
+    int (*push)(void *engine, uint64_t id, const float impulse[3]); // newton seconds
+    int (*speed)(void *engine, uint64_t id, float velocity[3]);     // 0 if it is not moving
 } LwServices;
 
 typedef struct {

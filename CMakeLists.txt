@@ -68,10 +68,37 @@ if(NOT LW_SANITIZE)
     target_compile_options(lw_world PRIVATE -O2)
 endif()
 
+# Jolt, pinned by the hash of its archive. Doubles: see wiki/plan-jobs-physics.md.
+include(FetchContent)
+set(DOUBLE_PRECISION ON)
+set(INTERPROCEDURAL_OPTIMIZATION OFF)
+set(OVERRIDE_CXX_FLAGS OFF)
+set(GENERATE_DEBUG_SYMBOLS OFF)
+set(ENABLE_OBJECT_STREAM OFF)
+set(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF)
+set(PROFILER_IN_DEBUG_AND_RELEASE OFF)
+set(ENABLE_INSTALL OFF)
+set(JPH_USE_DX12 OFF)
+set(JPH_USE_VK OFF)
+set(JPH_USE_MTL OFF)
+set(JPH_USE_CPU_COMPUTE OFF)
+set(CPP_EXCEPTIONS_ENABLED OFF)
+set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
+FetchContent_Declare(Jolt
+    URL https://github.com/jrouwe/JoltPhysics/archive/refs/tags/v5.7.0.tar.gz
+    URL_HASH SHA256=9a0a405f2375dc4bd9f72486c56e1cbc7794c6a62e42fc48fadea45dfc93dacc
+    DOWNLOAD_EXTRACT_TIMESTAMP ON SOURCE_SUBDIR Build SYSTEM)
+set(FETCHCONTENT_BASE_DIR ${PROJECT_SOURCE_DIR}/build/fetched-${CMAKE_BUILD_TYPE}-${LW_SANITIZE})
+FetchContent_MakeAvailable(Jolt)
+target_compile_options(Jolt PRIVATE -w -O2)
+if(LW_SANITIZE)
+    target_compile_options(Jolt PRIVATE -fsanitize=${LW_SANITIZE} -fno-omit-frame-pointer)
+endif()
+
 add_library(lw_engine STATIC engine/render/engine.cpp engine/render/png.cpp engine/content/content.cpp
-    engine/content/scene.cpp engine/game/host.cpp engine/objects/objects.cpp
+    engine/content/scene.cpp engine/game/host.cpp engine/objects/objects.cpp engine/objects/shapes.cpp engine/physics/physics.cpp
     engine/plugins/atmosphere.cpp engine/plugins/objects.cpp engine/plugins/terrain.cpp engine/plugins/tonemap.cpp)
-target_link_libraries(lw_engine PUBLIC lw_gpu lw_world)
+target_link_libraries(lw_engine PUBLIC lw_gpu lw_world PRIVATE Jolt)
 foreach(name objects_cull sky_transmittance sky_multi sky_view sky_aerial tonemap terrain_shadow)
     lw_shader(lw_engine ${name} compute)
 endforeach()
@@ -120,6 +147,12 @@ target_link_libraries(test_engine PRIVATE lw_engine)
 
 add_executable(test_objects tests/test_objects.cpp)
 target_link_libraries(test_objects PRIVATE lw_engine)
+
+add_executable(test_physics tests/test_physics.cpp)
+target_link_libraries(test_physics PRIVATE lw_engine)
+
+add_executable(bench_physics tests/bench_physics.cpp)
+target_link_libraries(bench_physics PRIVATE lw_engine)
 
 add_executable(bench tests/bench.cpp)
 target_link_libraries(bench PRIVATE lw_engine)

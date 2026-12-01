@@ -1,4 +1,5 @@
 #include "content/content.h"
+#include "objects/shapes.h"
 #include "plugins/plugins.h"
 #include <algorithm>
 #include <cmath>
@@ -32,10 +33,6 @@ struct Mesh {
     uint32_t first_index, index_count, first_vertex;
 };
 
-struct Vertex {
-    float p[4], n[4];
-};
-
 struct Drawn {
     Buffer blocks, kinds, instances, commands, vertices, indices;
     Buffer upload[frames_in_flight], visible[frames_in_flight], tables[frames_in_flight], initial;
@@ -47,107 +44,24 @@ struct Drawn {
     uint32_t order_count = 0;
 };
 
-// Shapes are made here, about one metre across, and scaled by their kind.
-struct Builder {
-    Vertex *v;
-    uint16_t *i;
-    uint32_t vertices = 0, indices = 0, base = 0;
-    uint16_t add(float x, float y, float z, float nx, float ny, float nz) {
-        v[vertices] = {{x, y, z, 1}, {nx, ny, nz, 0}};
-        return static_cast<uint16_t>(vertices++ - base);
-    }
-    void triangle(uint16_t a, uint16_t b, uint16_t c) {
-        i[indices++] = a;
-        i[indices++] = b;
-        i[indices++] = c;
-    }
-};
-
-void ball(Builder *b, int rings, int sides, float bump) {
-    for (int r = 0; r <= rings; r++)
-        for (int s = 0; s <= sides; s++) {
-            const float a = 3.14159265f * static_cast<float>(r) / static_cast<float>(rings);
-            const int wrapped = r == 0 || r == rings ? 0 : s % sides;
-            const float t = 6.2831853f * static_cast<float>(wrapped) / static_cast<float>(sides);
-            const float x = std::sin(a) * std::cos(t), y = std::cos(a),
-                        z = std::sin(a) * std::sin(t);
-            const float l = .5f * (1 - bump +
-                                   bump * std::sin(x * 5.1f + 1) * std::sin(y * 4.3f + 2) *
-                                       std::sin(z * 5.7f + .5f));
-            b->add(x * l, y * l, z * l, x, y, z);
-        }
-    for (int r = 0; r < rings; r++)
-        for (int s = 0; s < sides; s++) {
-            const auto k = static_cast<uint16_t>(r * (sides + 1) + s);
-            const auto down = static_cast<uint16_t>(k + sides + 1);
-            b->triangle(k, static_cast<uint16_t>(k + 1), down);
-            b->triangle(static_cast<uint16_t>(k + 1), static_cast<uint16_t>(down + 1), down);
-        }
-}
-
-void box(Builder *b) {
-    for (int axis = 0; axis < 3; axis++)
-        for (const float side : {-1.0f, 1.0f}) {
-            uint16_t corner[4];
-            for (int k = 0; k < 4; k++) {
-                float p[3], n[3] = {0, 0, 0};
-                n[axis] = side;
-                p[axis] = side * .5f;
-                p[(axis + 1) % 3] = k & 1 ? .5f : -.5f;
-                p[(axis + 2) % 3] = k & 2 ? .5f : -.5f;
-                corner[k] = b->add(p[0], p[1], p[2], n[0], n[1], n[2]);
-            }
-            b->triangle(corner[0], corner[1], corner[2]);
-            b->triangle(corner[1], corner[3], corner[2]);
-        }
-}
-
-// Lies along x.
-void log_shape(Builder *b, int sides) {
-    for (int s = 0; s <= sides; s++) {
-        const float t = 6.2831853f * static_cast<float>(s) / static_cast<float>(sides);
-        for (const float x : {-.5f, .5f}) {
-            b->add(x, std::cos(t) * .5f, std::sin(t) * .5f, 0, std::cos(t), std::sin(t));
-            b->add(x, std::cos(t) * .5f, std::sin(t) * .5f, x * 2, 0, 0);
-        }
-    }
-    for (int s = 0; s < sides; s++) {
-        const auto k = static_cast<uint16_t>(s * 4), n = static_cast<uint16_t>(k + 4);
-        b->triangle(k, n, static_cast<uint16_t>(k + 2));
-        b->triangle(n, static_cast<uint16_t>(n + 2), static_cast<uint16_t>(k + 2));
-        b->triangle(1, static_cast<uint16_t>(k + 1), static_cast<uint16_t>(n + 1));
-        b->triangle(3, static_cast<uint16_t>(k + 3), static_cast<uint16_t>(n + 3));
-    }
-}
-
 bool make_meshes(Engine *e, Drawn *d) {
-    constexpr uint32_t most_vertices = 1024, most_indices = 4096;
-    if (!buffer_create(&e->gpu, &d->vertices, most_vertices * sizeof(Vertex),
+    constexpr uint32_t most_vertices = shape_vertices * meshes,
+                       most_indices = shape_indices * meshes;
+    if (!buffer_create(&e->gpu, &d->vertices, most_vertices * sizeof(ShapeVertex),
                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Place::host) ||
         !buffer_create(&e->gpu, &d->indices, most_indices * 2, VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
                        Place::host))
         return false;
-    Builder b{static_cast<Vertex *>(d->vertices.mapped),
-              static_cast<uint16_t *>(d->indices.mapped)};
+    auto *v = static_cast<ShapeVertex *>(d->vertices.mapped);
+    auto *index = static_cast<uint16_t *>(d->indices.mapped);
+    uint32_t first_vertex = 0, first_index = 0;
     for (uint32_t m = 0; m < meshes; m++) {
-        const bool far = m & 1;
-        const uint32_t first = b.indices;
-        b.base = b.vertices;
-        switch (static_cast<Shape>(m / 2)) {
-        case Shape::rock:
-            ball(&b, far ? 3 : 6, far ? 5 : 9, .22f);
-            break;
-        case Shape::box:
-            box(&b);
-            break;
-        case Shape::log:
-            log_shape(&b, far ? 4 : 8);
-            break;
-        case Shape::bush:
-            ball(&b, far ? 3 : 7, far ? 5 : 11, .30f);
-            break;
-        }
-        d->mesh[m] = {first, b.indices - first, b.base};
+        uint32_t vertices, indices;
+        shape_mesh(static_cast<Shape>(m / 2), m & 1, v + first_vertex, &vertices,
+                   index + first_index, &indices);
+        d->mesh[m] = {first_index, indices, first_vertex};
+        first_vertex += vertices;
+        first_index += indices;
     }
     return true;
 }
@@ -255,33 +169,60 @@ bool on_screen(const View &v, float x, float z, float low, float high, float mar
 }
 
 // Packs touched objects near the camera into blocks of their own, past the cached ones.
-uint32_t gather_loose(const Objects &o, const Position &eye, uint64_t highlight, Block *out,
-                      uint32_t *lit) {
+uint32_t gather_loose(const Objects &o, const Position &eye, float between, uint64_t highlight,
+                      const int32_t (*order)[2], uint32_t order_count, Block *out, uint32_t *lit) {
     uint32_t n = 0;
-    for (uint32_t i = 0; i < o.loose_count && n < loose_blocks * block_objects; i++) {
-        const Loose &l = o.loose[i];
-        const int32_t dx = l.position.cell[0] - eye.cell[0], dz = l.position.cell[2] - eye.cell[2];
-        if (l.removed || dx < -view_cells || dx > view_cells || dz < -view_cells || dz > view_cells)
-            continue;
-        Block &b = out[n / block_objects];
-        const uint32_t s = n % block_objects;
-        if (s == 0) {
-            std::memset(&b, 0, sizeof b);
-            b.cell[0] = eye.cell[0];
-            b.cell[1] = eye.cell[2];
+    if (!o.loose_count)
+        return 0;
+    for (uint32_t c = 0; c < order_count; c++) // nearest first, so that what does not fit is far
+        for (uint32_t i =
+                 objects_loose_in(&o, eye.cell[0] + order[c][0], eye.cell[2] + order[c][1]);
+             i != no_block && n < loose_blocks * block_objects; i = o.here_next[i]) {
+            const Loose &l = o.loose[i];
+            const int32_t dx = l.position.cell[0] - eye.cell[0],
+                          dz = l.position.cell[2] - eye.cell[2];
+            // Others share the bucket.
+            if ((l.flags & loose_removed) || dx != order[c][0] || dz != order[c][1])
+                continue;
+            Position p = l.position;
+            uint32_t rotation = l.rotation;
+            if (o.moved_tick[i] == o.tick && o.tick) { // still moving: draw it between two ticks
+                float v[3], a[4], b[4], dot = 0;
+                position_between(o.before[i].position, l.position, v);
+                p = o.before[i].position;
+                lw_move(&p, v[0] * between, v[1] * between, v[2] * between);
+                rotation_unpack(o.before[i].rotation, a);
+                rotation_unpack(l.rotation, b);
+                for (int k = 0; k < 4; k++)
+                    dot += a[k] * b[k];
+                float length = 0;
+                for (int k = 0; k < 4; k++) {
+                    a[k] += ((dot < 0 ? -b[k] : b[k]) - a[k]) * between;
+                    length += a[k] * a[k];
+                }
+                for (float &k : a)
+                    k /= std::sqrt(length);
+                rotation = rotation_pack(a);
+            }
+            Block &b = out[n / block_objects];
+            const uint32_t s = n % block_objects;
+            if (s == 0) {
+                std::memset(&b, 0, sizeof b);
+                b.cell[0] = eye.cell[0];
+                b.cell[1] = eye.cell[2];
+            }
+            b.x[s] = static_cast<float>(p.cell[0] - eye.cell[0]) * cell_size + p.local[0];
+            b.y[s] = lw_height(&p);
+            b.z[s] = static_cast<float>(p.cell[2] - eye.cell[2]) * cell_size + p.local[2];
+            b.radius[s] = o.kinds->kinds[l.kind_scale & 0xffff].radius *
+                          static_cast<float>(l.kind_scale >> 16) / 4096;
+            b.rotation[s] = rotation;
+            b.kind_scale[s] = l.kind_scale;
+            b.alive |= 1u << s;
+            if (l.id == highlight)
+                *lit = o.block_count * block_objects + n;
+            n++;
         }
-        b.x[s] = static_cast<float>(dx) * cell_size + l.position.local[0];
-        b.y[s] = lw_height(&l.position);
-        b.z[s] = static_cast<float>(dz) * cell_size + l.position.local[2];
-        b.radius[s] = o.kinds->kinds[l.kind_scale & 0xffff].radius *
-                      static_cast<float>(l.kind_scale >> 16) / 4096;
-        b.rotation[s] = l.rotation;
-        b.kind_scale[s] = l.kind_scale;
-        b.alive |= 1u << s;
-        if (l.id == highlight)
-            *lit = o.block_count * block_objects + n;
-        n++;
-    }
     return (n + block_objects - 1) / block_objects;
 }
 
@@ -345,7 +286,8 @@ void update(Engine *e, void *state, FrameContext *f) {
         }
     }
     d->lit = UINT32_MAX;
-    const uint32_t loose = gather_loose(o, eye, e->highlight, staging + upload_blocks, &d->lit);
+    const uint32_t loose = gather_loose(o, eye, e->between, e->highlight, d->order, d->order_count,
+                                        staging + upload_blocks, &d->lit);
     for (uint32_t i = 0; i < loose; i++)
         visible[d->visible_count++] = o.block_count + i;
     if (loose)

@@ -115,10 +115,10 @@ windows() {
         "${cxx[@]}" -c "engine/core/$f.cpp" -o "$out/$f.o" || return 1
     done
     ln -sfn /usr/include/SDL3 "$out/include/SDL3"
-    for f in engine/{gpu/device,gpu/memory,world/world,objects/objects,render/engine,render/png,content/scene,content/content} \
+    for f in engine/{gpu/device,gpu/memory,world/world,objects/objects,objects/shapes,physics/physics,render/engine,render/png,content/scene,content/content} \
         engine/{game/host,plugins/atmosphere,plugins/objects,plugins/terrain,plugins/tonemap} apps/{lightwind,view} $(printf "%s " games/*/game.cpp); do
         f=${f%.cpp}
-        "${cxx[@]}" -isystem build/release/shaders -c "$f.cpp" -o "$out/${f//\//_}.o" || return 1
+        "${cxx[@]}" -isystem build/release/shaders -isystem build/release/_deps/jolt-src -DJPH_DOUBLE_PRECISION -DJPH_OBJECT_LAYER_BITS=16 -c "$f.cpp" -o "$out/${f//\//_}.o" || return 1
     done
     # Operating system headers belong only in the platform files.
     ! grep -nE '#include <(unistd|windows|dlfcn|sys/|pthread)' -r engine apps --include='*.h' --include='*.cpp' |
@@ -135,6 +135,10 @@ fi
 # Worlds are generated once, by the fast build, and cached in build/.
 step "engine test" build/release/test_engine
 for b in dev asan tsan release; do step "objects test $b" "build/$b/test_objects"; done
+for b in dev asan release; do step "physics test $b" "build/$b/test_physics"; done
+# All of it takes minutes here. This is the part where threads matter.
+step "physics test tsan" build/tsan/test_physics same
+step "physics test tsan, sweeping" build/tsan/test_physics sweeping
 step "world test" build/release/test_world
 mkdir -p build/run
 cat >build/run/lw <<'SH'
@@ -144,7 +148,7 @@ SH
 chmod +x build/run/lw
 for game in games/*/; do
     name=$(basename "$game")
-    step "replay $name" build/release/lightwind replay --game "$game" --library "build/release/games/$name.so" --frames 600
+    step "replay $name" build/release/lightwind replay --game "$game" --library "build/release/games/$name.so" --frames 700
     step "replay $name, asan" build/asan/lightwind replay --game "$game" --library "build/asan/games/$name.so" --frames 120
     step "run $name, measured" build/release/lightwind run --game "$game" --measure --frames 300
 done
@@ -163,6 +167,10 @@ for threads in 1 2 3; do
         cmp build/run/many.png build/run/flight-00018.png"
     step "replay, $threads threads" build/release/lightwind replay --game games/first_light --library build/release/games/first_light.so --frames 200 --threads $threads
 done
+step "play a script" build/run/lw release --library build/release/games/first_light.so --script games/first_light/physics.play --frames 480 --capture 470 --size 640x360 --out build/run
+step "same play, 1 thread" bash -c 'cp build/run/play-00470.png build/run/played.png &&
+    build/run/lw release --library build/release/games/first_light.so --script games/first_light/physics.play --frames 480 --capture 470 --size 640x360 --out build/run --threads 1 &&
+    cmp build/run/played.png build/run/play-00470.png'
 step "replay far away" build/release/lightwind replay --game games/first_light --library build/release/games/first_light.so --frames 300 --world-at 1600,-1600
 step "render" build/run/lw release --frames 20 --capture 18 --size 640x360 --out build/run
 step "same frame again" bash -c 'cp build/run/flight-00018.png build/run/first.png &&
@@ -197,15 +205,22 @@ mutant_run() {
         extra="$dir/engine/objects/objects.cpp $dir/engine/world/world.cpp"
     fi
     [[ $file == core/jobs* ]] && test=test_jobs
+    local flags= limit=30
+    if [[ $file == physics/* ]]; then
+        test=test_physics
+        limit=120 # it must fail, not merely be slow
+        extra="$dir/engine/objects/objects.cpp $dir/engine/objects/shapes.cpp $dir/engine/world/world.cpp $dir/engine/physics/physics.cpp build/dev/_deps/jolt-build/libJolt.a"
+        flags="$(grep -m1 -oE '(-DJPH_[A-Z0-9_]+(=[0-9]+)? ?)+' build/dev/build.ninja) -isystem build/dev/_deps/jolt-src -mavx2 -mbmi -mpopcnt -mlzcnt -mf16c -mfma -fno-rtti -fno-exceptions"
+    fi
     mkdir -p "$dir"
     cp -r engine tests "$dir"
     sed -i "$edit" "$dir/engine/$file"
     if cmp -s "engine/$file" "$dir/engine/$file"; then
         echo "FAIL  mutant did not change $file: $edit" >"$dir/result"
     elif ! nice clang++ -std=c++20 -g -O1 -I"$dir/engine" "$dir"/engine/core/{handle,jobs,memory,platform_linux,safety}.cpp \
-        $extra "$dir/tests/$test.cpp" -o "$dir/test" -ldl -pthread >"$dir/log" 2>&1; then
+        $flags "$dir/tests/$test.cpp" $extra -o "$dir/test" -ldl -pthread >"$dir/log" 2>&1; then
         echo "FAIL  mutant does not compile: $edit" >"$dir/result"
-    elif nice timeout 30 "$dir/test" >"$dir/log" 2>&1; then
+    elif nice timeout $limit "$dir/test" >"$dir/log" 2>&1; then
         echo "FAIL  mutant survived: $file: $edit" >"$dir/result"
     else
         echo "ok    killed mutant $file: $edit" >"$dir/result"
@@ -243,7 +258,7 @@ mutant game/game.h 's/p->cell\[i\] += (int32_t)cells;/;/'
 mutant objects/objects.cpp 's/t == best.distance \&\& best.id \&\& id < best.id/t == best.distance/'
 mutant objects/objects.cpp 's/o->widest + radius;/0;/'
 mutant objects/objects.cpp 's/b->alive \&= ~(1u << slot);/;/'
-mutant objects/objects.cpp 's/if (!l.removed \&\& /if (/'
+mutant objects/objects.cpp 's/if (!(l.flags \& loose_removed) \&\& /if (/'
 mutant objects/objects.cpp 's/std::sort(ids/(void)(ids/'
 mutant objects/objects.cpp 's/    unlink_here(o, i);/;/'
 mutant objects/objects.cpp 's/x - o->world->centre.cell\[0\], z/x, z/'
@@ -257,5 +272,21 @@ mutant core/jobs.h 's/const uint32_t pieces = .*/const uint32_t pieces = 1000000
 mutant core/jobs.h 's/s->count : begin + s->grain/s->count : begin + s->grain + 1/'
 mutant objects/objects.cpp 's/if (!find_cell(o, p.x, p.z)) {/if (true) {/'
 mutant objects/objects.cpp 's/jobs_wait(o->jobs, \&o->pending\[i\].group);/;/'
+mutant physics/physics.cpp 's/if (speed > .4f \&\& mass \* speed > other \* .25f)/if (true)/'
+mutant physics/physics.cpp 's/if (speed > .4f \&\& mass \* speed > other \* .25f)/if (false)/'
+mutant physics/physics.cpp 's/if (length > strength)/if (false)/'
+mutant physics/physics.cpp 's/    case layer_soft:.*/    case layer_soft: return true;/'
+mutant physics/physics.cpp 's/    std::sort(p->wakes, p->wakes + n/    if (n > 1000000) std::sort(p->wakes, p->wakes + n/'
+mutant physics/physics.cpp 's/p->system->SaveState(r);/;/'
+mutant physics/physics.cpp 's/r.WriteBytes(p->wakes, .*/;/'
+mutant physics/physics.cpp 's/const bool unseen = l.flags == 0 \&\& /const bool unseen = /'
+mutant physics/physics.cpp 's/tight || mass_of(p, l.kind_scale) < forget_mass/true/'
+mutant physics/physics.cpp 's/if (lw_height(\&at) < floor - half)/if (false)/'
+mutant physics/physics.cpp 's/s.mMaxSlopeAngle = .*/s.mMaxSlopeAngle = 1.5f;/'
+mutant physics/physics.cpp 's/static_cast<double>(at.cell\[i\] - c.cell\[i\])/static_cast<double>(static_cast<float>(at.cell[i]))/'
+mutant physics/physics.cpp 's/        p->zones\[i\] = p->zones\[--p->zone_count\];/        ;/'
+mutant physics/physics.cpp 's/id = s.id; .*/id = p->slots[r.mBodyID2.GetIndex()].is == Is::ground ? 1 : s.id;/'
+mutant physics/physics.cpp 's/settings.mIsSensor = true;/;/'
+mutant physics/physics.cpp 's/v \* -w.gives/v * w.gives * 4/'
 mutants_done
 echo "PASS$skipped"

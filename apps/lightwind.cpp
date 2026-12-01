@@ -15,7 +15,7 @@ using ull = unsigned long long;
 struct Options {
     const char *gpu = nullptr, *game = nullptr, *scene = "main.scene", *out = nullptr,
                *cache = "build", *budget_scale = nullptr;
-    const char *library = nullptr;
+    const char *library = nullptr, *script = nullptr;
     const char *camera = nullptr;
     uint32_t width = 1920, height = 1080, frames = 60;
     uint64_t vram_mib = 0;
@@ -55,6 +55,84 @@ int probe(const char *gpu) {
     return lw::device_destroy(&d) ? 0 : 1;
 }
 
+// What a person would do, in a text file: each line is how many ticks, how far to look right and
+// down in each, and the keys held: letters, or space, shift, ctrl. `*` before a key presses it
+// once. For example `60 0 0 W shift` runs for a second, and `1 0 0 *E` picks something up.
+struct Script {
+    struct Step {
+        uint32_t ticks;
+        LwInput first, rest;
+    };
+    Step steps[256];
+    uint32_t count = 0;
+
+    LwInput at(uint32_t tick) const {
+        for (uint32_t i = 0; i < count; i++) {
+            if (tick < steps[i].ticks)
+                return tick ? steps[i].rest : steps[i].first;
+            tick -= steps[i].ticks;
+        }
+        return {};
+    }
+};
+
+int key_of(const char *name) {
+    if (!std::strcmp(name, "space"))
+        return LW_KEY_SPACE;
+    if (!std::strcmp(name, "shift"))
+        return LW_KEY_LEFT_SHIFT;
+    if (!std::strcmp(name, "ctrl"))
+        return LW_KEY_LEFT_CTRL;
+    if (!std::strcmp(name, "["))
+        return LW_KEY_LEFT_BRACKET;
+    if (!std::strcmp(name, "]"))
+        return LW_KEY_RIGHT_BRACKET;
+    return name[0] >= 'A' && name[0] <= 'Z' && !name[1] ? name[0] - 'A' + LW_KEY_A : -1;
+}
+
+bool script_load(Script *s, const char *path) {
+    FILE *f = std::fopen(path, "r");
+    if (!f) {
+        std::fprintf(stderr, "script: cannot open %s\n", path);
+        return false;
+    }
+    char line[512];
+    bool ok = true;
+    for (int n = 1; std::fgets(line, sizeof line, f); n++) {
+        if (char *comment = std::strchr(line, '#'))
+            *comment = 0;
+        Script::Step step{};
+        int used = 0;
+        if (std::strspn(line, " \t\r\n") == std::strlen(line))
+            continue;
+        bool good = s->count < 256 &&
+                    std::sscanf(line, "%u %f %f%n", &step.ticks, &step.rest.look[0],
+                                &step.rest.look[1], &used) == 3 &&
+                    step.ticks > 0;
+        step.first = step.rest;
+        for (char *w = std::strtok(line + used, " \t\r\n"); good && w;
+             w = std::strtok(nullptr, " \t\r\n")) {
+            const bool once = w[0] == '*';
+            const int k = key_of(w + once);
+            good = k >= 0;
+            if (!good)
+                break;
+            const uint32_t bit = 1u << (k & 31);
+            step.first.pressed[k >> 5] |= bit;
+            step.first.held[k >> 5] |= bit;
+            if (!once)
+                step.rest.held[k >> 5] |= bit;
+        }
+        if (good)
+            s->steps[s->count++] = step;
+        else
+            std::fprintf(stderr, "%s:%d: cannot read this step\n", path, n);
+        ok = ok && good;
+    }
+    std::fclose(f);
+    return ok;
+}
+
 constexpr uint32_t max_frames = 20000;
 constexpr uint32_t settle_frames = 8; // the first frames build tables and caches
 
@@ -83,7 +161,8 @@ lw::Camera place(const lw::NamedCamera &c, const lw::World *w, float t) {
 }
 
 int run_engine(const Options &o, const lw::Scene &scene, lw::Device *d, lw::Engine *e, lw::Arena *a,
-               const lw::World *w, lw::Watchdog *dog, FILE *report) {
+               const lw::World *w, lw::Watchdog *dog, lw::GameHost *game, const Script *script,
+               FILE *report) {
     auto *times = static_cast<Times *>(lw::arena_push(a, sizeof(Times), 16));
     auto *pixels = static_cast<uint8_t *>(lw::arena_push(a, size_t{o.width} * o.height * 4, 16));
     if (!times || !pixels)
@@ -103,8 +182,23 @@ int run_engine(const Options &o, const lw::Scene &scene, lw::Device *d, lw::Engi
         // Performance runs visit every camera in turn; an --camera run stays with one.
         const uint32_t c = n * scene.camera_count / o.frames;
         const uint32_t local = n - (c * o.frames + scene.camera_count - 1) / scene.camera_count;
-        ok = lw::engine_begin(e, place(scene.cameras[c], w, static_cast<float>(local) / 60)) !=
-                 VK_NULL_HANDLE &&
+        lw::Camera camera = place(scene.cameras[c], w, static_cast<float>(local) / 60);
+        if (game) { // play it: one tick for each frame, as the script says
+            const LwInput in = script ? script->at(n) : LwInput{};
+            lw::host_tick(game, &in, 1);
+            LwView view;
+            game->owed = 1.0 / LW_TICKS_PER_SECOND; // show the tick that was just made
+            lw::host_view(game, 0, &view);
+            camera.position = view.position;
+            camera.yaw = view.yaw;
+            camera.pitch = view.pitch;
+            e->sun_elevation = view.sun_elevation;
+            e->sun_azimuth = view.sun_azimuth;
+            e->highlight = view.highlight;
+            if (n % 60 == 0)
+                std::fprintf(stderr, "tick %u: %s\n", n, view.label);
+        }
+        ok = lw::engine_begin(e, camera) != VK_NULL_HANDLE &&
              lw::engine_submit(e, VK_NULL_HANDLE, VK_NULL_HANDLE);
         if (ok && n >= settle_frames && times->count < max_frames) {
             times->gpu[times->count] = e->gpu_frame_ms;
@@ -118,7 +212,8 @@ int run_engine(const Options &o, const lw::Scene &scene, lw::Device *d, lw::Engi
             if (o.capture[i] != n || !o.out)
                 continue;
             char path[1024];
-            std::snprintf(path, sizeof path, "%s/%s-%05u.png", o.out, scene.cameras[c].name, n);
+            std::snprintf(path, sizeof path, "%s/%s-%05u.png", o.out,
+                          game ? "play" : scene.cameras[c].name, n);
             ok = lw::engine_capture(e, pixels) && lw::png_write(path, pixels, o.width, o.height);
         }
     }
@@ -218,12 +313,23 @@ int run(const Options &o) {
         }
         lw::Engine e;
         e.jobs = &jobs;
+        lw::GameHost game;
+        auto *script = static_cast<Script *>(lw::arena_push(&a, sizeof(Script), 16));
+        bool ready = script != nullptr;
+        if (script)
+            script->count = 0;
+        if (ready && o.library)
+            ready = lw::host_open(&game, &a, o.library, &content->objects, &jobs);
+        if (ready && o.script)
+            ready = o.library && script_load(script, o.script);
         if (!report)
             std::fprintf(stderr, "run: cannot write %s; does the directory exist?\n", path);
-        else if (lw::engine_create(&e, &d, content, l.vram, o.width, o.height, lw::all_plugins,
-                                   lw::plugin_total))
-            code = run_engine(o, scene, &d, &e, &a, &content->world, dog, report);
+        else if (ready && lw::engine_create(&e, &d, content, l.vram, o.width, o.height,
+                                            lw::all_plugins, lw::plugin_total))
+            code = run_engine(o, scene, &d, &e, &a, &content->world, dog,
+                              o.library ? &game : nullptr, o.script ? script : nullptr, report);
         lw::engine_destroy(&e);
+        lw::host_close(&game);
         lw::objects_destroy(&content->objects);
         if (report && report != stdout)
             std::fclose(report);
@@ -268,8 +374,8 @@ int replay(const Options &o) {
     bool same =
         content && lw::content_load(content, &a, o.game, scene.seed, o.cache, &jobs, o.world_at) &&
         lw::objects_create(&few, &a, &content->world, &content->kinds, scene.seed, 256, 65536) &&
-        lw::host_open(&hosts[0], &a, o.library, &content->objects) &&
-        lw::host_open(&hosts[1], &a, o.library, &few);
+        lw::host_open(&hosts[0], &a, o.library, &content->objects, &jobs) &&
+        lw::host_open(&hosts[1], &a, o.library, &few, nullptr);
     uint32_t bytes = 0, ticks = 0;
     if (same) {
         bytes = hosts[0].game->state_bytes;
@@ -289,12 +395,19 @@ int replay(const Options &o) {
             // Half way, the second run is saved, ruined and restored, as a late player would be.
             if (ticks == o.frames / 2) {
                 std::memcpy(saved, hosts[1].now, bytes);
+                const size_t size = lw::physics_save(hosts[1].physics, nullptr, 0);
+                void *bodies = lw::arena_push(&a, size, 16);
+                same = bodies && lw::physics_save(hosts[1].physics, bodies, size) == size;
                 const uint32_t count = few.loose_count;
                 const uint64_t made = few.made;
                 std::memcpy(changes, few.loose, sizeof(lw::Loose) * count);
                 std::memset(hosts[1].now, 0xAB, bytes);
-                same = lw::objects_restore(&few, nullptr, 0, 0) &&
-                       lw::objects_restore(&few, changes, count, made);
+                // Into a new physics, which has never seen any of it.
+                lw::physics_destroy(hosts[1].physics);
+                hosts[1].physics = lw::physics_create(&few, &a, nullptr);
+                same = same && hosts[1].physics && lw::objects_restore(&few, nullptr, 0, 0) &&
+                       lw::objects_restore(&few, changes, count, made) &&
+                       lw::physics_restore(hosts[1].physics, bodies, size);
                 std::memcpy(hosts[1].now, saved, bytes);
             }
             same = same && !std::memcmp(hosts[0].now, hosts[1].now, bytes) &&
@@ -303,7 +416,11 @@ int replay(const Options &o) {
                                 sizeof(lw::Loose) * few.loose_count);
         }
         same = same && std::memcmp(first, hosts[0].now, bytes) != 0; // it must do something
-        std::printf("{\"ticks\": %u, \"players\": %d, \"state_bytes\": %u, \"objects_changed\": "
+        const lw::PhysicsStats ps = lw::physics_stats(hosts[0].physics);
+        std::printf(
+            "{\"bodies\": %u, \"awake\": %u, \"physics_errors\": %u, \"physics_bytes\": %llu,\n ",
+            ps.bodies, ps.awake, ps.errors, static_cast<ull>(ps.memory));
+        std::printf("\"ticks\": %u, \"players\": %d, \"state_bytes\": %u, \"objects_changed\": "
                     "%u, \"identical\": %s}\n",
                     ticks, LW_MAX_PLAYERS, bytes, content->objects.loose_count,
                     same ? "true" : "false");
@@ -334,6 +451,8 @@ bool parse(int argc, char **argv, Options *o) {
         const auto number = static_cast<uint32_t>(std::strtoul(v, nullptr, 10));
         if (!std::strcmp(k, "--game"))
             o->game = v;
+        else if (!std::strcmp(k, "--script"))
+            o->script = v;
         else if (!std::strcmp(k, "--library"))
             o->library = v;
         else if (!std::strcmp(k, "--gpu"))
@@ -398,6 +517,8 @@ int main(int argc, char **argv) {
         "       lightwind run --game DIR [--scene FILE] [--camera NAME] [--gpu NAME] [--size WxH]\n"
         "           [--frames N] [--capture N,N] [--out DIR] [--cache DIR] [--measure]\n"
         "           [--validate] [--vram-mib N] [--timeout SECONDS] [--budget-scale X]\n"
+        "           [--library FILE [--script FILE]]  plays the game instead of the scene's "
+        "cameras\n"
         "           [--threads N]      1 uses no others; 0, the default, uses every core\n"
         "           [--world-at X,Z]   moves the world, in cells of 64 m\n"
         "       lightwind replay --game DIR --library FILE [--frames TICKS] [--cache DIR]\n"

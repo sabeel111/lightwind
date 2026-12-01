@@ -19,6 +19,8 @@ struct Kind {
     float per_hectare = 0; // how many the land offers; the rules thin them
     float wet[2] = {-2, -1}, height[2] = {-2e9f, -1e9f}, slope[2] = {-2, -1};
     float scale[2] = {1, 1};
+    float solid = 1; // 0: only the ground stops it, like a bush
+    float friction = .6f, bounce = .1f;
     float sink = 0; // how much of its height is in the ground
     float radius = 1;
 };
@@ -49,7 +51,17 @@ struct Loose {
     uint64_t id;
     Position position;
     uint32_t rotation, kind_scale;
-    uint32_t removed, unused;
+    uint32_t flags, unused;
+};
+
+enum : uint32_t {
+    loose_removed = 1, // it is gone, and must not grow again
+    loose_kept = 2,    // a player moved it by hand
+};
+
+struct Before {
+    Position position;
+    uint32_t rotation;
 };
 
 struct Cell {
@@ -97,6 +109,10 @@ struct Objects {
     // Finds loose objects by the cell they came from, and by the cell they are in.
     uint32_t *home_head = nullptr, *home_next = nullptr, *here_head = nullptr, *here_next = nullptr;
     uint32_t loose_mask = 0;
+
+    // For drawing only: where moving things were one tick ago.
+    Before *before = nullptr;
+    uint32_t *moved_tick = nullptr, tick = 0;
 };
 
 bool objects_create(Objects *o, Arena *a, const World *w, const Kinds *k, uint32_t seed,
@@ -130,6 +146,18 @@ uint32_t objects_near(Objects *o, const Position &at, float radius, uint64_t *id
 
 bool objects_get(Objects *o, uint64_t id, LwObject *out);
 bool objects_move(Objects *o, uint64_t id, const Position &to, const float rotation[4]);
+// Moves it as part of a continuous motion, which drawing smooths.
+bool objects_carry(Objects *o, uint64_t id, const Position &to, uint32_t rotation);
+bool objects_keep(Objects *o, uint64_t id); // a player moved it: never forget that
+// Lets an object go back to where it grew. Only for those that are untouched by hand.
+bool objects_forget(Objects *o, uint64_t id);
+// The record of a touched object; of one touched now, if `touch`. Null if there is none, or no
+// room. It moves when another is forgotten.
+Loose *objects_loose(Objects *o, uint64_t id, bool touch);
+uint32_t objects_loose_in(const Objects *o, int32_t x, int32_t z); // the first in the cell's bucket
+void objects_home(uint64_t id, int32_t *x, int32_t *z);            // the cell it grew in
+bool objects_was_made(uint64_t id);
+uint64_t objects_id(const Block &b, uint32_t slot);
 bool objects_remove(Objects *o, uint64_t id);
 uint64_t objects_make(Objects *o, uint32_t kind, const Position &at, const float rotation[4],
                       float scale);

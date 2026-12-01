@@ -36,6 +36,9 @@ uint64_t world_key(const Recipe &r, uint32_t seed);
 bool world_load(World *w, Arena *a, const char *path, const Recipe &r, uint32_t seed);
 bool world_save(const World *w, const char *path, const Recipe &r, uint32_t seed);
 
+// The height of a corner between texels. The drawn mesh, the questions below and physics all
+// use these, and split each square from (x, z) to (x + 1, z + 1).
+float world_corner(const World *w, int32_t x, int32_t z);
 float world_ground(const World *w, const Position &at); // metres
 float world_water(const World *w, const Position &at);
 
