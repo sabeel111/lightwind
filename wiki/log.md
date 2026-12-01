@@ -2,6 +2,7 @@
 
 Newest first. One line per change: `- date | type | what happened, with link`.
 
+- 2026-12-01 | decision | Accepted [engine and game separation](decisions/0010-engine-game-separation.md); noted [principles](../reference/engine-principles.md) and [physics engines](../reference/physics.md)
 - 2026-12-01 | checkpoint | Reached [First Light](checkpoints/1-first-light.md): [world](systems/world.md), [rendering](systems/rendering.md), [commands](systems/commands.md)
 - 2026-12-01 | bug | Fixed during it: missing near terrain, wrong culling bounds, an undeclared GPU feature, black shade; see [rendering](systems/rendering.md)
 - 2026-12-01 | docs | Planned [checkpoint 1: First Light](checkpoints/1-first-light.md)

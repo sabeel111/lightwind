@@ -11,6 +11,7 @@ only, no copied pages. Searched 2026-12-01. Check before relying on anything old
 - [Wind](wind.md)
 - [GPU architecture](gpu.md): memory, descriptors, culling, rasterization
 - [Agents](agents.md): how coding agents fail in game engines
+- [Engine principles](engine-principles.md)
 - [Physics](physics.md)
 - [Talks](talks.md): SIGGRAPH Advances 2024 to 2026
 - [Papers to obtain](papers/README.md)

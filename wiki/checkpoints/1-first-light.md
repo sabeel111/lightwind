@@ -75,6 +75,7 @@ cleanly. **The owner has not judged it yet.**
 
 ## Known faults
 
+- **Game content is mixed into engine code.** See [0010](../decisions/0010-engine-game-separation.md).
 - Shade and bounced light use constants tuned by eye.
 - Near ground is soft and has no plants. River edges step at 4 m.
 - Mesh cracks are excluded by arithmetic, not by a test. No image is compared to a reference.

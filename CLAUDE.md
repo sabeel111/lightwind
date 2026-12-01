@@ -12,5 +12,8 @@ A change is not finished until the wiki matches it:
 
 A change is not finished until `./check` passes.
 
+Never put game content in engine code.
+See [0010](wiki/decisions/0010-engine-game-separation.md).
+
 Do not present proposals as decisions, or unmeasured numbers as results.
 Do not change the meaning of PHILOSOPHY.md without the owner's approval.
