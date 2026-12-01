@@ -2,6 +2,7 @@
 
 Newest first. One line per change: `- date | type | what happened, with link`.
 
+- 2026-12-01 | docs | Planned [checkpoint 1: First Light](checkpoints/1-first-light.md)
 - 2026-12-01 | system | Phase 1 steps 1 and 2: [core](systems/core.md) memory, handles, safety and platform layer
 - 2026-12-01 | bug | Found before commit: an OS call outside the platform layer, and no Windows build. The [gate](systems/gate.md) now checks both
 - 2026-12-01 | decision | Accepted [platforms](decisions/0009-platforms.md); water and rivers added to the [vision](vision.md)
