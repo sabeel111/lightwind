@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Builds Lightwind if needed and opens the world. Options go to lightwind-view.
+set -euo pipefail
+cd "$(dirname "$0")"
+cmake -S . -B build/release -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DLW_LTO=ON >/dev/null
+cmake --build build/release -j "$(awk -v n="$(nproc)" '/MemAvailable/ {j = int($2 / 700000); print j < 1 ? 1 : j < n ? j : n}' /proc/meminfo)" --target lightwind-view
+exec build/release/lightwind-view "$@"

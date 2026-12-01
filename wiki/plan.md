@@ -40,8 +40,9 @@ planted bugs. See [gate](systems/gate.md).
 
 ## Phase 1: Core and agent interface (in progress)
 
-Steps 1 and 2 are done: see [core](systems/core.md). Poisoned frees, caps, timeout,
-temperature stop and device choice work; the VRAM cap waits for step 3.
+Reached [checkpoint 1](checkpoints/1-first-light.md). Done: steps 1, 2, 3 (without an upload
+ring), 5 and 6. Step 4 lacks hot swap. Step 7 is not started. Of phase 2, the terrain,
+rivers, sky and window are done early; streaming is not.
 
 1. **Memory:** arenas by lifetime, hard caps, generation-checked handles, poisoned frees.
 2. **Safety:** machine probe, caps, timeout, temperature stop, device choice by option.

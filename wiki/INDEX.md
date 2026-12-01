@@ -28,6 +28,9 @@ Start here and follow only what the task needs.
 **Systems**
 - [Core](systems/core.md): arenas, handles, safety limits, platform layer
 - [Gate](systems/gate.md): what `./check` proves, and its gaps
+- [World generation](systems/world.md): erosion, rivers, fields
+- [Engine and rendering](systems/rendering.md): plugins, GPU memory, terrain, sky
+- [Commands](systems/commands.md): run, report, viewer
 - [GPU device](systems/device.md): headless Vulkan device
 
 **Experiments**

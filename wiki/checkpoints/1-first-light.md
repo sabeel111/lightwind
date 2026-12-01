@@ -1,6 +1,6 @@
 ---
 type: reference
-status: draft
+status: current
 updated: 2026-12-01
 related: [../plan.md, ../vision.md, ../systems/core.md, ../decisions/0003-agent-first-headless.md]
 ---
@@ -49,3 +49,36 @@ agent can render it, measure it and judge the result.
 
 Trees, grass, wind, clouds, physics, streaming, animated water beyond ripples, the live
 agent session and hot swap. The last two remain required to finish phase 1.
+
+## Result (2026-12-01): reached
+
+RTX 3050 Laptop, release build, 1920x1080, 4x MSAA, 2392 frames over five cameras:
+
+    lightwind run --scene scenes/first_light.scene --frames 2400 --measure
+
+| | Measured | Budget |
+|---|---|---|
+| GPU frame, median | 4.62 ms | 16.6 ms |
+| GPU frame, 99th percentile | 5.12 ms | 16.6 ms |
+| Terrain and shadows, p99 | 4.54 ms | 10 ms |
+| Atmosphere, p99 | 0.26 ms | 1.5 ms |
+| Tone mapping, p99 | 0.79 ms | 1 ms |
+| VRAM | 387 MiB | 3072 MiB |
+| RAM | 361 MiB | half of what was free |
+
+On the integrated Radeon (100 frames, validation on): median 20.2 ms, p99 24.2 ms. It works
+there, below the floor, and misses the budget.
+
+All six exit tests pass; `./check` runs tests 2 to 6. Test 1 was run by hand: the window
+opened on the default GPU for 240 frames and with the NVIDIA one named for 120, and closed
+cleanly. **The owner has not judged it yet.**
+
+## Known faults
+
+- Shade and bounced light use constants tuned by eye.
+- Near ground is soft and has no plants. River edges step at 4 m.
+- Mesh cracks are excluded by arithmetic, not by a test. No image is compared to a reference.
+- The summit has little relief at its scale: the land tops out near 1 km.
+- Shadow slices lag the sun by 16 frames. Wave noise repeats.
+- Plugins are linked in. Resource ids are visible to all, so undeclared access is not stopped.
+- The viewer is untested beyond opening: input and resizing have no automated test.

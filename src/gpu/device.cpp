@@ -35,13 +35,18 @@ bool find_queue(VkPhysicalDevice physical, uint32_t *family) {
 
 // What every Lightwind shader may rely on. A device without these is not used.
 bool has_features(VkPhysicalDevice physical) {
+    VkPhysicalDeviceVulkan11Features v11{};
+    v11.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
     VkPhysicalDeviceVulkan12Features v12{};
     v12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+    v12.pNext = &v11;
     VkPhysicalDeviceFeatures2 f{};
     f.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
     f.pNext = &v12;
     vkGetPhysicalDeviceFeatures2(physical, &f);
-    return f.features.shaderInt64 && v12.bufferDeviceAddress;
+    return f.features.shaderInt64 && f.features.shaderStorageImageWriteWithoutFormat &&
+           v12.bufferDeviceAddress && v12.runtimeDescriptorArray &&
+           v12.descriptorBindingPartiallyBound && v12.scalarBlockLayout && v11.shaderDrawParameters;
 }
 
 int rank(VkPhysicalDeviceType type) {
@@ -70,7 +75,8 @@ bool usable(VkPhysicalDevice physical, const VkPhysicalDeviceProperties &props, 
            has_features(physical);
 }
 
-bool create_instance(Device *d, bool validation) {
+bool create_instance(Device *d, const DeviceOptions &o) {
+    const bool validation = o.validation;
     if (validation && !has_validation_layer()) {
         std::fprintf(stderr, "gpu: validation requested but %s is missing\n", validation_layer);
         return false;
@@ -89,7 +95,10 @@ bool create_instance(Device *d, bool validation) {
     app.pApplicationName = "lightwind";
     app.apiVersion = VK_API_VERSION_1_3;
 
-    const char *extension = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
+    const char *extensions[16];
+    uint32_t extension_count = 0;
+    for (uint32_t i = 0; i < o.instance_extension_count && i < 15; i++)
+        extensions[extension_count++] = o.instance_extensions[i];
     VkInstanceCreateInfo ici{};
     ici.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
     ici.pApplicationInfo = &app;
@@ -97,9 +106,10 @@ bool create_instance(Device *d, bool validation) {
         ici.pNext = &debug; // also covers instance creation and destruction
         ici.enabledLayerCount = 1;
         ici.ppEnabledLayerNames = &validation_layer;
-        ici.enabledExtensionCount = 1;
-        ici.ppEnabledExtensionNames = &extension;
+        extensions[extension_count++] = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
     }
+    ici.enabledExtensionCount = extension_count;
+    ici.ppEnabledExtensionNames = extensions;
     if (vkCreateInstance(&ici, nullptr, &d->instance) != VK_SUCCESS) {
         std::fprintf(stderr, "gpu: cannot create a Vulkan instance\n");
         return false;
@@ -114,8 +124,9 @@ bool create_instance(Device *d, bool validation) {
     return true;
 }
 
-bool create(Device *d, bool validation, const char *name) {
-    if (!create_instance(d, validation))
+bool create(Device *d, const DeviceOptions &o) {
+    const char *name = o.name;
+    if (!create_instance(d, o))
         return false;
     VkPhysicalDevice devices[max_devices];
     uint32_t count = max_devices;
@@ -128,6 +139,8 @@ bool create(Device *d, bool validation, const char *name) {
         if (!usable(devices[i], props, &family))
             continue;
         if (name && !std::strstr(props.deviceName, name))
+            continue;
+        if (o.can_present && !o.can_present(d->instance, devices[i], family))
             continue;
         if (rank(props.deviceType) > best) {
             best = rank(props.deviceType);
@@ -156,18 +169,44 @@ bool create(Device *d, bool validation, const char *name) {
     qci.queueCount = 1;
     qci.pQueuePriorities = &priority;
 
-    VkPhysicalDeviceVulkan12Features features{};
-    features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
-    features.bufferDeviceAddress = VK_TRUE;
+    VkPhysicalDeviceVulkan13Features v13{}; // both are mandatory in Vulkan 1.3
+    v13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+    VkPhysicalDeviceVulkan11Features v11{};
+    v11.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
+    v11.shaderDrawParameters = VK_TRUE;
+    v13.pNext = &v11;
+    v13.synchronization2 = VK_TRUE;
+    v13.dynamicRendering = VK_TRUE;
+    VkPhysicalDeviceVulkan12Features v12{};
+    v12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+    v12.pNext = &v13;
+    v12.bufferDeviceAddress = VK_TRUE;
+    v12.runtimeDescriptorArray = VK_TRUE;
+    v12.descriptorBindingPartiallyBound = VK_TRUE;
+    v12.scalarBlockLayout = VK_TRUE;
 
     VkDeviceCreateInfo dci{};
     dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-    dci.pNext = &features;
+    dci.pNext = &v12;
     dci.queueCreateInfoCount = 1;
     dci.pQueueCreateInfos = &qci;
     VkPhysicalDeviceFeatures base{};
     base.shaderInt64 = VK_TRUE; // buffer addresses in shaders
+    base.shaderStorageImageWriteWithoutFormat = VK_TRUE;
+    VkPhysicalDeviceFeatures has; // optional: ground seen at a low angle is blurry without it
+    vkGetPhysicalDeviceFeatures(d->physical, &has);
+    base.samplerAnisotropy = has.samplerAnisotropy;
+    VkPhysicalDeviceProperties chosen;
+    vkGetPhysicalDeviceProperties(d->physical, &chosen);
+    if (has.samplerAnisotropy)
+        d->anisotropy =
+            chosen.limits.maxSamplerAnisotropy < 8 ? chosen.limits.maxSamplerAnisotropy : 8;
     dci.pEnabledFeatures = &base;
+    const char *swapchain = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+    if (o.can_present) {
+        dci.enabledExtensionCount = 1;
+        dci.ppEnabledExtensionNames = &swapchain;
+    }
     if (vkCreateDevice(d->physical, &dci, nullptr, &d->device) != VK_SUCCESS) {
         std::fprintf(stderr, "gpu: cannot create a device on %s\n", d->name);
         return false;
@@ -178,9 +217,9 @@ bool create(Device *d, bool validation, const char *name) {
 
 } // namespace
 
-bool device_create(Device *d, bool validation, const char *name) {
+bool device_create(Device *d, const DeviceOptions &o) {
     *d = {};
-    if (create(d, validation, name))
+    if (create(d, o))
         return true;
     device_destroy(d);
     return false;
@@ -188,7 +227,7 @@ bool device_create(Device *d, bool validation, const char *name) {
 
 bool device_list() {
     Device d{};
-    if (!create_instance(&d, false))
+    if (!create_instance(&d, {}))
         return false;
     VkPhysicalDevice devices[max_devices];
     uint32_t count = max_devices;

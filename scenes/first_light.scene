@@ -1,0 +1,8 @@
+# Checkpoint 1. Heights are above the ground or water.
+seed 1
+sun 34 130
+camera spawn -880 40 2570 16 -4
+camera summit 300 1500 5200 10 -18
+camera river -880 2.2 2570 16 2
+camera coast -5200 25 5600 60 -3
+fly flight -5000 260 4500 55 -8 110 0 -70

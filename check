@@ -4,6 +4,13 @@ set -euo pipefail
 cd "$(dirname "$0")"
 unset DISPLAY WAYLAND_DISPLAY # everything here must work headless
 export ASAN_OPTIONS=protect_shadow_gap=0:detect_leaks=0 # both needed by GPU drivers
+# One build job per 700 MB of free memory, so a busy machine is not pushed over.
+jobs() {
+    local free n
+    free=$(awk '/MemAvailable/ {print int($2 / 700000)}' /proc/meminfo)
+    n=$(nproc)
+    echo $((free < 1 ? 1 : free < n ? free : n))
+}
 log=build/check.log
 mkdir -p build
 
@@ -17,7 +24,7 @@ fail() {
 step() {
     local name=$1
     shift
-    timeout 300 "$@" >"$log" 2>&1 || fail "$name"
+    nice timeout 300 "$@" >"$log" 2>&1 || fail "$name"
     echo "ok    $name"
 }
 
@@ -25,7 +32,7 @@ step() {
 caught() {
     local name=$1 evidence=$2
     shift 2
-    if timeout 300 "$@" >"$log" 2>&1; then fail "$name was not caught"; fi
+    if nice timeout 300 "$@" >"$log" 2>&1; then fail "$name was not caught"; fi
     grep -q -- "$evidence" "$log" || fail "$name failed without: $evidence"
     echo "ok    caught $name"
 }
@@ -55,7 +62,7 @@ configure dev -DCMAKE_BUILD_TYPE=Debug
 configure asan -DCMAKE_BUILD_TYPE=Debug -DLW_SANITIZE=address,undefined
 configure tsan -DCMAKE_BUILD_TYPE=Debug -DLW_SANITIZE=thread
 configure release -DCMAKE_BUILD_TYPE=Release -DLW_LTO=ON
-for b in dev asan tsan release; do step "build $b" cmake --build "build/$b"; done
+for b in dev asan tsan release; do step "build $b" cmake --build "build/$b" -j "$(jobs)"; done
 
 for b in dev asan tsan release; do step "core test $b" "build/$b/test_core"; done
 for b in dev asan release; do step "gpu test $b" "build/$b/test_gpu"; done
@@ -71,8 +78,11 @@ windows() {
     for f in handle memory platform_windows safety; do
         "${cxx[@]}" -c "src/core/$f.cpp" -o "$out/$f.o" || return 1
     done
-    "${cxx[@]}" -c src/gpu/device.cpp -o "$out/device.o" || return 1
-    "${cxx[@]}" -c src/main.cpp -o "$out/main.o" || return 1
+    ln -sfn /usr/include/SDL3 "$out/include/SDL3"
+    for f in gpu/device gpu/memory world/world engine/engine engine/png engine/scene \
+        plugins/atmosphere plugins/terrain plugins/tonemap main view; do
+        "${cxx[@]}" -isystem build/release/shaders -c "src/$f.cpp" -o "$out/${f//\//_}.o" || return 1
+    done
     # Operating system headers belong only in the platform files.
     ! grep -nE '#include <(unistd|windows|dlfcn|sys/|pthread)' -r src --include='*.h' --include='*.cpp' |
         grep -v 'src/core/platform_' || return 1
@@ -85,10 +95,32 @@ else
     skipped=" (SKIPPED: windows compile, install mingw-w64-gcc)"
 fi
 
+# Worlds are generated once, by the fast build, and cached in build/.
+step "engine test" build/release/test_engine
+step "world test" build/release/test_world
+mkdir -p build/run
+cat >build/run/lw <<'SH'
+#!/usr/bin/env bash
+exec "build/$1/lightwind" run --scene scenes/first_light.scene "${@:2}"
+SH
+chmod +x build/run/lw
+step "run, validated, asan" build/run/lw asan --validate --frames 12 --size 640x360 --timeout 200
+step "run, measured" build/run/lw release --measure --frames 400
+caught "budget violation" '"over_budget": true' build/run/lw release --measure --frames 60 --budget-scale 0.01
+caught "VRAM over the cap" "over the VRAM cap" build/run/lw release --frames 2 --vram-mib 100
+caught "run over its time" '"stopped": "timeout"' build/run/lw release --frames 2000000 --timeout 1
+step "render" build/run/lw release --frames 20 --capture 18 --size 640x360 --out build/run
+step "same frame again" bash -c 'cp build/run/flight-00018.png build/run/first.png &&
+    build/release/lightwind run --scene scenes/first_light.scene --frames 20 --capture 18 --size 640x360 --out build/run &&
+    cmp build/run/first.png build/run/flight-00018.png'
+
 # Every GPU here must work, not only the preferred one.
 build/dev/lightwind gpus >build/gpus || fail "list gpus"
 [[ -s build/gpus ]] || fail "no gpus listed"
-while read -r gpu; do step "gpu test on $gpu" build/dev/test_gpu "$gpu" </dev/null; done <build/gpus
+while read -r gpu; do
+    step "gpu test on $gpu" build/dev/test_gpu "$gpu" </dev/null
+    step "run, validated, on $gpu" build/run/lw release --validate --frames 20 --gpu "$gpu" </dev/null
+done <build/gpus
 
 step "build planted bugs" cmake --build build/asan --target planted_memory planted_undefined planted_arena
 step "build planted race" cmake --build build/tsan --target planted_race

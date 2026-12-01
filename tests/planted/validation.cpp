@@ -2,7 +2,7 @@
 #include "gpu/device.h"
 int main() {
     lw::Device d;
-    if (!lw::device_create(&d, true))
+    if (!lw::device_create(&d, {.validation = true}))
         return 2;
     VkBufferCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;

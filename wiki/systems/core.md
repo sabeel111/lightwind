@@ -39,7 +39,6 @@ and its limits as JSON.
 
 ## Known gaps
 
-- VRAM limit is computed but not enforced: there is no GPU allocator yet.
 - Unknown sensors do not stop a run. Windows has no CPU sensor, and only NVIDIA GPUs
   report there.
 - The watchdog cannot free a GPU that hangs; the driver must.

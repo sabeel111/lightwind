@@ -142,7 +142,7 @@ bool run(const lw::Device &d, Objects *o) {
 
 int main(int argc, char **argv) {
     lw::Device d;
-    if (!lw::device_create(&d, true, argc > 1 ? argv[1] : nullptr))
+    if (!lw::device_create(&d, {.validation = true, .name = argc > 1 ? argv[1] : nullptr}))
         return 1;
     std::printf("gpu: %s\n", d.name);
     Objects o;

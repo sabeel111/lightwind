@@ -22,6 +22,11 @@ so everything it runs must work headless.
 - The source compiles for Windows with mingw. If the compiler is missing, the final line
   says SKIPPED.
 - Operating system headers appear only in platform files.
+- The world, the scheduler, scenes and PNG are tested. The engine runs validated under
+  AddressSanitizer and on every GPU, is measured against its budgets, and must fail when the
+  budget, the VRAM cap or the time limit is broken. A repeated frame must be identical.
+- Builds use one job per 700 MB of free memory. Once, twelve shader compilers of 218 MB each
+  ran together and one was killed; lack of memory is likely but was not confirmed.
 - Each bug in `tests/planted/` is caught for its expected reason.
 
 ## Needs
@@ -38,4 +43,4 @@ layers, and a Vulkan 1.3 GPU.
 
 ## Measured
 
-Incremental run with everything: about 86 s wall, on the [development machine](../hardware.md).
+Incremental run with everything: about 149 s wall, on the [development machine](../hardware.md).

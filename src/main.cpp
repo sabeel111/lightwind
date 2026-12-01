@@ -1,49 +1,291 @@
-// The lightwind command. Results are JSON on stdout; messages go to stderr.
-#include "core/safety.h"
-#include "gpu/device.h"
+// The lightwind command. Results are JSON; messages go to stderr.
+#include "engine/png.h"
+#include "engine/scene.h"
+#include "plugins/plugins.h"
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace {
 
-void print_celsius(const char *key, int value, const char *end) {
+using ull = unsigned long long;
+
+struct Options {
+    const char *gpu = nullptr, *scene = nullptr, *out = nullptr, *cache = "build",
+               *budget_scale = nullptr;
+    const char *camera = nullptr;
+    uint32_t width = 1920, height = 1080, frames = 60;
+    uint64_t vram_mib = 0;
+    uint32_t timeout_s = 0;
+    bool validation = false, measure = false;
+    uint32_t capture[16] = {};
+    uint32_t capture_count = 0;
+};
+
+void print_celsius(FILE *f, const char *key, int value) {
     if (value == lw::temperature_unknown)
-        std::printf("  \"%s\": null%s\n", key, end);
+        std::fprintf(f, "  \"%s\": null,\n", key);
     else
-        std::printf("  \"%s\": %d%s\n", key, value, end);
+        std::fprintf(f, "  \"%s\": %d,\n", key, value);
 }
 
 int probe(const char *gpu) {
     lw::Device d;
-    if (!lw::device_create(&d, false, gpu))
+    if (!lw::device_create(&d, {.name = gpu}))
         return 1;
     const uint64_t available = lw::os_ram_available();
     const lw::Limits l = lw::limits_for(available, d.vram);
     const lw::Temperatures t = lw::os_temperatures();
     std::printf("{\n  \"gpu\": \"%s\",\n", d.name);
     std::printf("  \"logical_cpus\": %u,\n", lw::os_logical_cpus());
-    std::printf("  \"ram_total\": %llu,\n", static_cast<unsigned long long>(lw::os_ram_total()));
-    std::printf("  \"ram_available\": %llu,\n", static_cast<unsigned long long>(available));
-    std::printf("  \"vram_total\": %llu,\n", static_cast<unsigned long long>(d.vram));
-    print_celsius("cpu_celsius", t.cpu, ",");
-    print_celsius("gpu_celsius", t.gpu, ",");
-    std::printf("  \"limit_ram\": %llu,\n", static_cast<unsigned long long>(l.ram));
-    std::printf("  \"limit_vram\": %llu,\n", static_cast<unsigned long long>(l.vram));
+    std::printf("  \"ram_total\": %llu,\n", static_cast<ull>(lw::os_ram_total()));
+    std::printf("  \"ram_available\": %llu,\n", static_cast<ull>(available));
+    std::printf("  \"vram_total\": %llu,\n", static_cast<ull>(d.vram));
+    print_celsius(stdout, "cpu_celsius", t.cpu);
+    print_celsius(stdout, "gpu_celsius", t.gpu);
+    std::printf("  \"limit_ram\": %llu,\n", static_cast<ull>(l.ram));
+    std::printf("  \"limit_vram\": %llu,\n", static_cast<ull>(l.vram));
     std::printf("  \"limit_fps\": %u,\n  \"limit_timeout_s\": %u,\n", l.fps, l.timeout_s);
     std::printf("  \"limit_cpu_celsius\": %d,\n  \"limit_gpu_celsius\": %d\n}\n", l.cpu_celsius,
                 l.gpu_celsius);
     return lw::device_destroy(&d) ? 0 : 1;
 }
 
+constexpr uint32_t max_frames = 20000;
+constexpr uint32_t settle_frames = 8; // the first frames build tables and caches
+
+struct Times {
+    double gpu[max_frames];
+    double plugin[lw::plugin_total][max_frames];
+    uint32_t count = 0;
+};
+
+double percentile(double *v, uint32_t n, double p) {
+    if (!n)
+        return 0;
+    std::sort(v, v + n);
+    return v[std::min(n - 1, static_cast<uint32_t>(p * n))];
+}
+
+// Where the camera is after `t` seconds, kept above the land.
+lw::Camera place(const lw::NamedCamera &c, const lw::World *w, float t) {
+    lw::Camera v = c.camera;
+    const float x = v.position[0] + c.velocity[0] * t, z = v.position[2] + c.velocity[2] * t;
+    const float floor = std::max(lw::world_ground(w, x, z), lw::world_water(w, x, z));
+    v.position[0] = x;
+    v.position[1] = floor + v.position[1] + c.velocity[1] * t;
+    v.position[2] = z;
+    return v;
+}
+
+int run_engine(const Options &o, const lw::Scene &scene, lw::Device *d, lw::Engine *e, lw::Arena *a,
+               const lw::World *w, lw::Watchdog *dog, FILE *report) {
+    auto *times = static_cast<Times *>(lw::arena_push(a, sizeof(Times), 16));
+    auto *pixels = static_cast<uint8_t *>(lw::arena_push(a, size_t{o.width} * o.height * 4, 16));
+    if (!times || !pixels)
+        return 1;
+    times->count = 0;
+    e->sun_elevation = scene.sun_elevation * 0.01745329252f;
+    e->sun_azimuth = scene.sun_azimuth * 0.01745329252f;
+    lw::Stop stopped = lw::Stop::none;
+    bool ok = true;
+    for (uint32_t n = 0; n < o.frames && ok; n++) {
+        stopped = lw::watchdog_stop(dog);
+        if (stopped != lw::Stop::none)
+            break;
+        e->seconds = static_cast<float>(n) / 60;
+        // Performance runs visit every camera in turn; an --camera run stays with one.
+        const uint32_t c = n * scene.camera_count / o.frames;
+        const uint32_t local = n - (c * o.frames + scene.camera_count - 1) / scene.camera_count;
+        ok = lw::engine_begin(e, place(scene.cameras[c], w, static_cast<float>(local) / 60)) !=
+                 VK_NULL_HANDLE &&
+             lw::engine_submit(e, VK_NULL_HANDLE, VK_NULL_HANDLE);
+        if (ok && n >= settle_frames && times->count < max_frames) {
+            times->gpu[times->count] = e->gpu_frame_ms;
+            for (uint32_t i = 0; i < e->plugin_count; i++)
+                times->plugin[i][times->count] = e->stats[i].gpu_ms;
+            times->count++;
+        }
+        for (uint32_t i = 0; i < o.capture_count && ok; i++) {
+            if (o.capture[i] != n || !o.out)
+                continue;
+            char path[1024];
+            std::snprintf(path, sizeof path, "%s/%s-%05u.png", o.out, scene.cameras[c].name, n);
+            ok = lw::engine_capture(e, pixels) && lw::png_write(path, pixels, o.width, o.height);
+        }
+    }
+    const double scale = o.budget_scale ? std::atof(o.budget_scale) : 1;
+    const double frame_budget = 16.6 * scale;
+    const double p50 = percentile(times->gpu, times->count, .5),
+                 p99 = percentile(times->gpu, times->count, .99);
+    uint32_t over = 0;
+    std::fprintf(report, "{\n  \"gpu\": \"%s\",\n  \"width\": %u,\n  \"height\": %u,\n", d->name,
+                 o.width, o.height);
+    std::fprintf(report, "  \"frames_measured\": %u,\n  \"stopped\": \"%s\",\n", times->count,
+                 lw::stop_name(stopped));
+    std::fprintf(
+        report, "  \"gpu_ms_median\": %.3f,\n  \"gpu_ms_p99\": %.3f,\n  \"gpu_ms_budget\": %.3f,\n",
+        p50, p99, frame_budget);
+    over += o.measure && p99 > frame_budget;
+    std::fprintf(report, "  \"plugins\": [\n");
+    for (uint32_t i = 0; i < e->plugin_count; i++) {
+        const lw::Plugin *p = e->plugins[i];
+        const double budget = static_cast<double>(p->gpu_budget_ms) * scale;
+        const double ms = percentile(times->plugin[i], times->count, .99);
+        const bool bad = o.measure && (ms > budget || e->stats[i].vram > p->vram_budget);
+        over += bad;
+        std::fprintf(report,
+                     "    {\"name\": \"%s\", \"gpu_ms_p99\": %.3f, \"gpu_ms_budget\": %.3f, "
+                     "\"cpu_ms\": %.3f, "
+                     "\"vram\": %llu, \"vram_budget\": %llu, \"over_budget\": %s}%s\n",
+                     p->name, ms, budget, e->stats[i].cpu_ms, static_cast<ull>(e->stats[i].vram),
+                     static_cast<ull>(p->vram_budget), bad ? "true" : "false",
+                     i + 1 < e->plugin_count ? "," : "");
+    }
+    const lw::Temperatures t = lw::os_temperatures();
+    std::fprintf(report, "  ],\n  \"vram\": %llu,\n  \"vram_limit\": %llu,\n  \"ram\": %llu,\n",
+                 static_cast<ull>(e->gpu.vram.used.load()), static_cast<ull>(e->gpu.vram.limit),
+                 static_cast<ull>(lw::os_ram_resident()));
+    print_celsius(report, "cpu_celsius", t.cpu);
+    print_celsius(report, "gpu_celsius", t.gpu);
+    std::fprintf(report,
+                 "  \"over_budget\": %u,\n  \"validation\": %s,\n  \"validation_errors\": %u,\n",
+                 over, o.validation ? "true" : "false", d->validation_errors);
+    const bool good = ok && !over && stopped == lw::Stop::none && !d->validation_errors;
+    std::fprintf(report, "  \"ok\": %s\n}\n", good ? "true" : "false");
+    return good ? 0 : 1;
+}
+
+int run(const Options &o) {
+    lw::Scene scene;
+    if (!o.scene || !lw::scene_load(&scene, o.scene))
+        return 2;
+    if (o.camera) {
+        uint32_t found = scene.camera_count;
+        for (uint32_t i = 0; i < scene.camera_count; i++)
+            if (!std::strcmp(scene.cameras[i].name, o.camera))
+                found = i;
+        if (found == scene.camera_count) {
+            std::fprintf(stderr, "run: no camera named %s\n", o.camera);
+            return 2;
+        }
+        scene.cameras[0] = scene.cameras[found];
+        scene.camera_count = 1;
+    }
+    if (!scene.camera_count || !o.frames || o.width < 64 || o.height < 64 || o.width > 8192 ||
+        o.height > 8192) {
+        std::fprintf(stderr,
+                     "run: needs a camera, at least one frame, and a size from 64 to 8192\n");
+        return 2;
+    }
+    lw::Device d;
+    if (!lw::device_create(&d, {.validation = o.validation, .name = o.gpu}))
+        return 1;
+    lw::Limits l = lw::limits_for(lw::os_ram_available(), d.vram);
+    if (o.vram_mib)
+        l.vram = o.vram_mib << 20;
+    if (o.timeout_s)
+        l.timeout_s = o.timeout_s;
+    lw::Budget ram;
+    ram.limit = l.ram;
+    lw::Watchdog *dog = lw::watchdog_start(l);
+    lw::Arena a;
+    lw::World w;
+    int code = 1;
+    if (lw::arena_create(&a, &ram, "run", size_t{4} << 30) &&
+        lw::world_open(&w, &a, scene.seed, o.cache)) {
+        char path[1024];
+        FILE *report = stdout;
+        if (o.out) {
+            std::snprintf(path, sizeof path, "%s/report.json", o.out);
+            report = std::fopen(path, "w");
+        }
+        lw::Engine e;
+        if (!report)
+            std::fprintf(stderr, "run: cannot write %s; does the directory exist?\n", path);
+        else if (lw::engine_create(&e, &d, &w, l.vram, o.width, o.height, lw::all_plugins,
+                                   lw::plugin_total))
+            code = run_engine(o, scene, &d, &e, &a, &w, dog, report);
+        lw::engine_destroy(&e);
+        if (report && report != stdout)
+            std::fclose(report);
+    }
+    lw::arena_destroy(&a);
+    lw::watchdog_end(dog);
+    return lw::device_destroy(&d) ? code : 1;
+}
+
+bool parse(int argc, char **argv, Options *o) {
+    for (int i = 2; i < argc; i++) {
+        const char *k = argv[i];
+        if (!std::strcmp(k, "--validate")) {
+            o->validation = true;
+            continue;
+        }
+        if (!std::strcmp(k, "--measure")) {
+            o->measure = true;
+            continue;
+        }
+        if (++i >= argc)
+            return false;
+        const char *v = argv[i];
+        const auto number = static_cast<uint32_t>(std::strtoul(v, nullptr, 10));
+        if (!std::strcmp(k, "--gpu"))
+            o->gpu = v;
+        else if (!std::strcmp(k, "--scene"))
+            o->scene = v;
+        else if (!std::strcmp(k, "--camera"))
+            o->camera = v;
+        else if (!std::strcmp(k, "--out"))
+            o->out = v;
+        else if (!std::strcmp(k, "--cache"))
+            o->cache = v;
+        else if (!std::strcmp(k, "--budget-scale"))
+            o->budget_scale = v;
+        else if (!std::strcmp(k, "--frames"))
+            o->frames = number;
+        else if (!std::strcmp(k, "--vram-mib"))
+            o->vram_mib = number;
+        else if (!std::strcmp(k, "--timeout"))
+            o->timeout_s = number;
+        else if (!std::strcmp(k, "--size")) {
+            if (std::sscanf(v, "%ux%u", &o->width, &o->height) != 2)
+                return false;
+        } else if (!std::strcmp(k, "--capture")) {
+            for (const char *p = v; *p && o->capture_count < 16;) {
+                char *end;
+                o->capture[o->capture_count++] = static_cast<uint32_t>(std::strtoul(p, &end, 10));
+                if (end == p)
+                    return false;
+                p = *end == ',' ? end + 1 : end;
+            }
+        } else
+            return false;
+    }
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
-    if (argc == 2 && !std::strcmp(argv[1], "gpus"))
+    Options o;
+    const char *command = argc > 1 ? argv[1] : "";
+    if (argc == 2 && !std::strcmp(command, "gpus"))
         return lw::device_list() ? 0 : 1;
-    if (argc == 2 && !std::strcmp(argv[1], "probe"))
-        return probe(nullptr);
-    if (argc == 4 && !std::strcmp(argv[1], "probe") && !std::strcmp(argv[2], "--gpu"))
-        return probe(argv[3]);
-    std::fprintf(stderr, "usage: lightwind gpus | probe [--gpu NAME]\n");
+    if (parse(argc, argv, &o)) {
+        if (!std::strcmp(command, "probe"))
+            return probe(o.gpu);
+        if (!std::strcmp(command, "run"))
+            return run(o);
+    }
+    std::fprintf(
+        stderr,
+        "usage: lightwind gpus\n"
+        "       lightwind probe [--gpu NAME]\n"
+        "       lightwind run --scene FILE [--camera NAME] [--gpu NAME] [--size WxH]\n"
+        "           [--frames N] [--capture N,N] [--out DIR] [--cache DIR] [--measure]\n"
+        "           [--validate] [--vram-mib N] [--timeout SECONDS] [--budget-scale X]\n"
+        "--measure fails the run when a budget is broken. Do not capture while measuring.\n");
     return 2;
 }
