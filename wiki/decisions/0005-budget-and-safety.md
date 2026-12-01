@@ -2,7 +2,7 @@
 type: decision
 status: accepted
 updated: 2026-12-01
-related: [../plan.md, ../hardware.md, ../experiments/0001-forest.md]
+related: [0007-hardware-scaling.md, ../plan.md, ../hardware.md, ../experiments/0001-forest.md]
 ---
 # 0005: Budget and safety limits
 

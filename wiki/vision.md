@@ -23,12 +23,13 @@ related: [decisions/0001-plugin-architecture.md, experiments/0001-forest.md, pla
 - High fidelity and high performance together; neither is traded away silently.
 - Memory comes first: RAM layout, and how data moves between CPU and GPU.
 - **First experiment:** [one dense forest](experiments/0001-forest.md). The RTX 3050 is
-  the minimum hardware.
+  the minimum hardware, a floor and not a target. Stronger machines run it better.
+  See [0007](decisions/0007-hardware-scaling.md).
 - **AI coding agents are the primary users**, and the engine runs headless. Humans
   stay in the loop and get an interface later.
   See [0003](decisions/0003-agent-first-headless.md).
-- The engine is for our own games first and will later be open sourced so the
-  community can build with it.
+- The engine is for our own games first, then for a vibrant community to build with.
+  The license is noncommercial for now. See [0006](decisions/0006-license.md).
 - The engine is written in C++20. See [0002](decisions/0002-cpp20.md).
 - The engine expresses the owner's own way of viewing the 3D world.
 - Agents let us prototype and experiment faster.

@@ -35,7 +35,7 @@ and command, so an agent can discover the engine from the engine.
 
 ## Safety limits
 
-Frame cap, RAM and VRAM caps, run timeout, bounded GPU work and a temperature
+Limits come from the machine and settings, never constants. Frame cap, RAM and VRAM caps, run timeout, bounded GPU work and a temperature
 stop. Long stress tests need the owner's consent.
 
 ## Phases
@@ -70,7 +70,7 @@ tracked memory left. A planted budget violation fails the run.
 | 7 | Biomes | Desert and grassland come from the same systems |
 | 8 | Buildings and creation | One building can be entered; scope of creation decided first |
 | 9 | Human editor | A person can do through it what an agent can |
-| 10 | Open source release | A new agent builds a small scene from the docs alone |
+| 10 | Community release | A new agent builds a small scene from the docs alone |
 | 11 | Destruction | Designed when we reach it |
 
 A minimal window may move earlier: the owner must judge feel during phase 3.

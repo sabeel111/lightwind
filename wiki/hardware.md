@@ -6,7 +6,8 @@ related: [experiments/0001-forest.md]
 ---
 # Hardware
 
-The development machine. The RTX 3050 is the minimum hardware.
+The development machine, not the only target. The RTX 3050 is the floor: see
+[0007](decisions/0007-hardware-scaling.md).
 
 - CPU: AMD Ryzen 5 5600H, 12 threads, 16 MiB L3
 - Discrete GPU: NVIDIA GeForce RTX 3050 Mobile (GA107M)

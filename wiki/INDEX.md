@@ -16,7 +16,9 @@ Start here and follow only what the task needs.
 - [0002 C++20](decisions/0002-cpp20.md): the engine language and why
 - [0003 Agent-first and headless](decisions/0003-agent-first-headless.md): agents are the primary users
 - [0004 Vulkan and Slang](decisions/0004-slang.md)
-- [0005 Budget and safety](decisions/0005-budget-and-safety.md): frame, VRAM and laptop limits
+- [0005 Budget and safety](decisions/0005-budget-and-safety.md): the floor profile and its limits
+- [0006 Noncommercial license](decisions/0006-license.md)
+- [0007 Scale with the machine](decisions/0007-hardware-scaling.md): the floor is not a ceiling
 
 **Systems**
 - [Gate](systems/gate.md): what `./check` proves, and its gaps
