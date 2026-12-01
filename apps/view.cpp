@@ -208,6 +208,8 @@ int loop(SDL_Window *window, VkSurfaceKHR surface, lw::Device *d, lw::Engine *e,
         camera.yaw = view.yaw;
         camera.pitch = view.pitch;
         e->highlight = view.highlight;
+        e->parts = view.parts;
+        e->part_count = view.part_count;
         e->between = static_cast<float>(game->owed * LW_TICKS_PER_SECOND);
         e->seconds += dt;
         e->sun_elevation = view.sun_elevation;

@@ -2,6 +2,8 @@
 
 Newest first. One line per change: `- date | type | what happened, with link`.
 
+- 2026-12-02 | docs | Saved the [next seven steps](plan-next.md), toward a living forest
+- 2026-12-02 | system | Games can draw themselves with simple parts; First Light has a robot seen from behind. See [games](systems/games.md)
 - 2026-12-02 | system | [Physics](systems/physics.md) done: distance experiment, Jolt, people, strength, forgetting, [optimization run](plan-jobs-physics.md)
 - 2026-12-02 | bug | Five found on the way: restores, height fields, pebbles stopping boulders, a hidden limit, three grounds. See [the result](plan-jobs-physics.md)
 - 2026-12-02 | decision | Accepted [what the world remembers](decisions/0017-forgetting.md)

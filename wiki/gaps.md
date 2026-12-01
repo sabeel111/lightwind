@@ -19,7 +19,7 @@ link. Pages of systems hold the details; this page holds the order.
 | Plugins and apps allocate with `new`, outside arenas and the RAM budget | Breaks our own rule |
 | Undeclared access by a plugin is not stopped; resource ids are visible to all | Same |
 | No upload ring, and one GPU allocation for each resource | Streaming will need them |
-| Objects cast no shadows | They appear to float |
+| Objects and the robot cast no shadows | They appear to float. Step 1 |
 | Jolt's memory is counted, but not refused nor in the RAM budget | Same rule |
 | Objects have no owner: two can hold one | Enough for one player |
 
@@ -44,6 +44,7 @@ link. Pages of systems hold the details; this page holds the order.
 | Nothing floats or is slowed by water | Water work |
 | No joints, vehicles, riding or ragdolls; a person is an unseen capsule | When a game needs them. Riding is wanted |
 | A CPU with AVX2 is required | Since Jolt |
+| Robot: feet do not follow slopes, hands do not touch what they carry, the camera passes through boulders, no crosshair | Game work |
 | Near ground is soft; river banks step at 4 m | Forest and material work |
 | Shade uses constants tuned by eye | Lighting work |
 | Land past the edge of a sealess world smears | Looks bad, breaks nothing |

@@ -4,10 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 unset DISPLAY WAYLAND_DISPLAY # everything here must work headless
 export ASAN_OPTIONS=protect_shadow_gap=0:detect_leaks=0 # both needed by GPU drivers
-# One build job per 700 MB of free memory, so a busy machine is not pushed over.
+# One build job per 1.5 GB of free memory, so a busy machine is not pushed over.
 room() {
     local free n
-    free=$(awk '/MemAvailable/ {print int($2 / 700000)}' /proc/meminfo)
+    free=$(awk '/MemAvailable/ {print int($2 / 1500000)}' /proc/meminfo)
     n=$(nproc)
     echo $((free < 1 ? 1 : free < n ? free : n))
 }
@@ -70,7 +70,7 @@ separate() {
         fi
     done
     if grep -rnE '#include.*games/' "$root/engine" "$root/apps"; then bad=1; fi
-    if grep -rnE '#include *"' "$root/games" | grep -v '#include "game/game.h"'; then
+    if grep -rnE '#include *"' "$root/games" | grep -vE '#include "(game/game|[a-z_]+)\.h"'; then
         echo "a game includes more than the interface"
         bad=1
     fi
@@ -116,7 +116,7 @@ windows() {
     done
     ln -sfn /usr/include/SDL3 "$out/include/SDL3"
     for f in engine/{gpu/device,gpu/memory,world/world,objects/objects,objects/shapes,physics/physics,render/engine,render/png,content/scene,content/content} \
-        engine/{game/host,plugins/atmosphere,plugins/objects,plugins/terrain,plugins/tonemap} apps/{lightwind,view} $(printf "%s " games/*/game.cpp); do
+        engine/{game/host,plugins/atmosphere,plugins/objects,plugins/parts,plugins/terrain,plugins/tonemap} apps/{lightwind,view} $(printf "%s " games/*/game.cpp); do
         f=${f%.cpp}
         "${cxx[@]}" -isystem build/release/shaders -isystem build/release/_deps/jolt-src -DJPH_DOUBLE_PRECISION -DJPH_OBJECT_LAYER_BITS=16 -c "$f.cpp" -o "$out/${f//\//_}.o" || return 1
     done

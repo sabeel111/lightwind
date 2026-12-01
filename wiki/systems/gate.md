@@ -26,8 +26,8 @@ so everything it runs must work headless.
 - The world, the scheduler, scenes and PNG are tested. The engine runs validated under
   AddressSanitizer and on every GPU, is measured against its budgets, and must fail when the
   budget, the VRAM cap or the time limit is broken. A repeated frame must be identical.
-- Builds use one job per 700 MB of free memory. Once, twelve shader compilers of 218 MB each
-  ran together and one was killed; lack of memory is likely but was not confirmed.
+- Builds use one job per 1.5 GB of free memory. Twice a compiler was killed with exit code 137
+  when the limit was looser; the kernel counted exactly two out-of-memory kills since boot.
 - Each bug in `tests/planted/` is caught for its expected reason.
 
 ## Needs
@@ -44,4 +44,4 @@ layers, and a Vulkan 1.3 GPU.
 
 ## Measured
 
-Incremental run with everything: about 3 minutes wall, on the [development machine](../hardware.md).
+Incremental run with everything: about 7 minutes wall, on the [development machine](../hardware.md).
