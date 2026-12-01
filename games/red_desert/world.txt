@@ -1,0 +1,14 @@
+# Red Desert: dry, wide and sealess, with two crossing ranges of steep rock.
+size 12288
+low -50
+range 1400
+plain 0.008
+hills 0.16 5 4
+ridge 0.95 0.30  -0.25  0.35 22   0.75
+ridge -0.35 0.93  0.30  0.40 40   0.45
+rise 170
+steep 0.55 1.9
+creep 0.30
+steps 80 35 18
+rough 0.8 9
+moisture 0.05 0.004 0 0.12

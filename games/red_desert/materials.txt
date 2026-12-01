@@ -1,0 +1,24 @@
+layer sand
+color 0.46 0.255 0.115  0.56 0.34 0.165
+noise wide
+bumps 0.12
+detail 0.22
+
+layer hardpan
+color 0.34 0.185 0.095  0.44 0.27 0.15
+noise patches
+slope 0.03 0.10 0.10
+bumps 0.35
+
+layer rubble
+color 0.19 0.085 0.048  0.38 0.20 0.115
+noise clumps
+slope 0.12 0.24 0.2
+bumps 0.8
+
+layer cliff
+color 0.23 0.075 0.035  0.52 0.24 0.12
+noise strata
+slope 0.22 0.36 0.25
+bumps 1
+detail 0.4

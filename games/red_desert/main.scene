@@ -1,0 +1,6 @@
+seed 5
+sun 18 120
+camera plain -2600 3 1800 40 2
+camera air 0 900 5000 5 -16
+camera cliff 1200 40 1500 -40 -4
+fly flight -4000 200 4000 45 -8 90 0 -80
