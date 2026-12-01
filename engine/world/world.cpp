@@ -7,9 +7,8 @@
 namespace lw {
 namespace {
 
-constexpr uint32_t file_version = 2;
+constexpr uint32_t file_version = 3;
 constexpr float no_water = -1e9f;
-constexpr float river_area = 4e5f; // a river starts here, in square metres
 
 float lerp(float a, float b, float t) { return a + (b - a) * t; }
 float smooth(float a, float b, float x) {
@@ -57,12 +56,12 @@ struct Grid {
     uint8_t *seen;
 };
 
-bool grid_push(Grid *g, Arena *a, uint32_t n) {
+bool grid_push(Grid *g, Arena *a, uint32_t n, float size) {
     const size_t cells = size_t{n} * n;
     auto floats = [&] { return static_cast<float *>(arena_push(a, cells * 4, 16)); };
     auto ints = [&] { return static_cast<uint32_t *>(arena_push(a, cells * 4, 16)); };
     *g = {n,
-          world_size / static_cast<float>(n),
+          size / static_cast<float>(n),
           floats(),
           floats(),
           floats(),
@@ -77,30 +76,37 @@ bool grid_push(Grid *g, Arena *a, uint32_t n) {
 }
 
 // How fast the land rises, 0 in the sea; and how steep it can stand.
-void grid_shape(Grid *g, uint32_t seed) {
-    parallel_for(g->n, [=](uint32_t y) {
+void grid_shape(Grid *g, const Recipe &r, uint32_t seed) {
+    parallel_for(g->n, [=, &r](uint32_t y) {
         for (uint32_t x = 0; x < g->n; x++) {
             const float u = (static_cast<float>(x) + .5f) / static_cast<float>(g->n) * 2 - 1;
             const float v = (static_cast<float>(y) + .5f) / static_cast<float>(g->n) * 2 - 1;
-            const float wx = u + .18f * fbm(u * 2.1f, v * 2.1f, seed + 50, 5);
-            const float wy = v + .18f * fbm(u * 2.1f + 31, v * 2.1f, seed + 60, 5);
-            const float r = std::sqrt(wx * wx + wy * wy);
-            const float land = .80f - r + .22f * fbm(u * 3, v * 3, seed + 70, 6);
+            const float wx = u + r.coast[2] * fbm(u * 2.1f, v * 2.1f, seed + 50, 5);
+            const float wy = v + r.coast[2] * fbm(u * 2.1f + 31, v * 2.1f, seed + 60, 5);
+            const float radius = std::sqrt(wx * wx + wy * wy);
+            const float land = r.coast[0] - radius + r.coast[1] * fbm(u * 3, v * 3, seed + 70, 6);
             const float edge = std::max(std::fabs(u), std::fabs(v));
             const float inside = land - smooth(.88f, .98f, edge);
-            const float range =
-                std::fabs(wx * .75f + wy * .66f + .25f * fbm(wx * 1.7f, wy * 1.7f, seed + 80, 4));
-            const float mountain = std::exp(-range * range * 9) * smooth(.05f, .4f, land);
-            const float hills = .5f + .5f * fbm(wx * 4, wy * 4, seed + 90, 4);
+            float mountain = 0;
+            for (uint32_t k = 0; k < r.range_count; k++) {
+                const float *m = r.ranges[k];
+                const float away =
+                    std::fabs(wx * m[0] + wy * m[1] - m[2] +
+                              m[3] * fbm(wx * 1.7f, wy * 1.7f, seed + 80 + k * 1000, 4));
+                mountain += m[5] * (std::exp(-away * away * m[4]) * smooth(.05f, .4f, land));
+            }
+            const float hills = .5f + .5f * fbm(wx * r.hills[1], wy * r.hills[1], seed + 90, 4);
+            float tall = r.hills[0] * hills;
+            for (int k = 1; k < static_cast<int>(r.hills[2]); k++)
+                tall *= hills;
             const uint32_t i = y * g->n + x;
-            g->uplift[i] = inside <= 0
-                               ? 0.0f
-                               : smooth(0, .12f, inside) *
-                                     (.012f + .10f * hills * hills * hills + 1.0f * mountain);
+            g->uplift[i] =
+                inside <= 0 ? 0.0f : smooth(0, .12f, inside) * (r.plain + tall + mountain);
             const float crumble =
                 static_cast<float>(hash(static_cast<int>(x), static_cast<int>(y), seed) & 255) /
                 255;
-            g->talus[i] = (.62f + .65f * smooth(-.3f, .5f, fbm(wx * 7, wy * 7, seed + 100, 4))) *
+            g->talus[i] = (r.steep[0] + (r.steep[1] - r.steep[0]) *
+                                            smooth(-.3f, .5f, fbm(wx * 7, wy * 7, seed + 100, 4))) *
                           (.7f + .6f * crumble);
         }
     });
@@ -182,7 +188,7 @@ float drop_length(const Grid *g, uint32_t i) {
 }
 
 // Soil creep: rounds ridges and slopes, and leaves the river beds alone.
-void grid_creep(Grid *g) {
+void grid_creep(Grid *g, float creep) {
     const uint32_t n = g->n;
     parallel_for(n, [=](uint32_t y) {
         for (uint32_t x = 0; x < n; x++) {
@@ -193,21 +199,22 @@ void grid_creep(Grid *g) {
             const float *h = g->height + i;
             const float mean = (h[-1] + h[1] + *(h - n) + h[n]) / 6 +
                                (*(h - n - 1) + *(h - n + 1) + h[n - 1] + h[n + 1]) / 12;
-            g->filled[i] = lerp(*h, mean, .45f / (1 + g->area[i] / 60000));
+            g->filled[i] = lerp(*h, mean, creep / (1 + g->area[i] / 60000));
         }
     });
     std::memcpy(g->height, g->filled, size_t{n} * n * 4);
 }
 
 // Implicit stream-power erosion (Braun and Willett): stable for any step.
-void grid_erode(Grid *g, int steps) {
-    constexpr float k = 0.5f, rise = 165.0f * k;
+void grid_erode(Grid *g, const Recipe &recipe, int steps) {
+    constexpr float k = 0.5f;
+    const float rise = recipe.rise * k, floor = recipe.sea > 0 ? -60.0f : 0.0f;
     for (int s = 0; s < steps; s++) {
         grid_drain(g);
         for (uint32_t c = 0; c < g->n * g->n; c++) {
             const uint32_t i = g->order[c], r = g->receiver[i];
             if (r == i) {
-                g->height[i] = lerp(g->height[i], -60.0f, .05f);
+                g->height[i] = lerp(g->height[i], floor, .05f);
                 continue;
             }
             const float base = std::max(g->height[r], -2.0f), d = drop_length(g, i);
@@ -215,7 +222,7 @@ void grid_erode(Grid *g, int steps) {
             const float h = (g->height[i] + rise * g->uplift[i] + f * base) / (1 + f);
             g->height[i] = std::clamp(h, base + 1e-3f, base + g->talus[i] * d);
         }
-        grid_creep(g);
+        grid_creep(g, recipe.creep);
     }
 }
 
@@ -255,8 +262,9 @@ struct Fine {
 };
 
 // Stamps one piece of river. Each texel keeps the river it is deepest inside.
-void carve(Fine *f, float ax, float ay, float az, float bx, float by, float bz, float half) {
-    constexpr float texel = world_size / world_texels;
+void carve(Fine *f, float size, float bank_rise, float ax, float ay, float az, float bx, float by,
+           float bz, float half) {
+    const float texel = size / world_texels;
     constexpr int n = world_texels;
     const float reach = half * 5 + 60;
     const int x0 = std::max(0, static_cast<int>((std::min(ax, bx) - reach) / texel));
@@ -276,8 +284,8 @@ void carve(Fine *f, float ax, float ay, float az, float bx, float by, float bz, 
             const int i = y * n + x;
             const float level = lerp(az, bz, t);
             const float out = std::max(d, 0.0f);
-            const float cap =
-                level + .5f + .05f * out + out * out * 24 / ((reach - half) * (reach - half)) * 3;
+            const float cap = level + .5f + .05f * out +
+                              out * out * bank_rise / ((reach - half) * (reach - half)) * 3;
             f->height[i] = lerp(std::min(f->height[i], cap), f->height[i],
                                 smooth(.45f, 1, d / (reach - half)));
             if (d < f->bank[i]) {
@@ -288,16 +296,14 @@ void carve(Fine *f, float ax, float ay, float az, float bx, float by, float bz, 
         }
 }
 
-uint16_t pack_height(float h) {
-    return static_cast<uint16_t>(std::clamp((h - world_low) / world_range, 0.0f, 1.0f) * 65535 +
-                                 .5f);
+uint16_t pack_height(const World *w, float h) {
+    return static_cast<uint16_t>(std::clamp((h - w->low) / w->range, 0.0f, 1.0f) * 65535 + .5f);
 }
 
 uint8_t pack_unit(float v) { return static_cast<uint8_t>(std::clamp(v, 0.0f, 1.0f) * 255 + .5f); }
 
 bool push_fields(World *w, Arena *a) {
     const size_t cells = size_t{world_texels} * world_texels;
-    *w = {};
     w->height = static_cast<uint16_t *>(arena_push(a, cells * 2, 16));
     w->water = static_cast<uint16_t *>(arena_push(a, cells * 2, 16));
     w->normal = static_cast<int16_t *>(arena_push(a, cells * 4, 16));
@@ -336,7 +342,8 @@ void sky_visibility(const Grid *g, float *out) {
 }
 
 // Smooths the grid's eight directions out of the river paths.
-void smooth_paths(const Grid *g, float *px, float *py, uint32_t *donor, uint32_t seed) {
+void smooth_paths(const Grid *g, float *px, float *py, uint32_t *donor, float river_area,
+                  uint32_t seed) {
     const uint32_t cells = g->n * g->n;
     for (uint32_t i = 0; i < cells; i++) {
         const float x = static_cast<float>(i % g->n), y = static_cast<float>(i / g->n);
@@ -359,31 +366,10 @@ void smooth_paths(const Grid *g, float *px, float *py, uint32_t *donor, uint32_t
         }
 }
 
-void choose_spawn(World *w, const Grid *g, const float *px, const float *py,
-                  const uint32_t *donor) {
-    float best = -1;
-    for (uint32_t i = 0; i < g->n * g->n; i++) {
-        if (g->area[i] < 3e6f || g->area[i] > 2e7f || g->height[i] < 25 || g->height[i] > 220 ||
-            donor[i] == UINT32_MAX)
-            continue;
-        uint32_t up = i;
-        for (int s = 0; s < 90 && donor[up] != UINT32_MAX; s++)
-            up = donor[up];
-        const float relief = g->height[up] - g->height[i];
-        if (relief > best) {
-            best = relief;
-            w->spawn[0] = px[i] - world_size / 2;
-            w->spawn[2] = py[i] - world_size / 2;
-            w->spawn_yaw = std::atan2(px[up] - px[i], -(py[up] - py[i]));
-        }
-    }
-    w->spawn[1] = world_ground(w, w->spawn[0], w->spawn[2]) + 45;
-}
-
-float bilinear(const uint16_t *v, float x, float z) {
+float bilinear(const World *w, const uint16_t *v, float x, float z) {
     constexpr int m = world_texels - 1;
-    const float fx = (x / world_size + .5f) * world_texels - .5f;
-    const float fz = (z / world_size + .5f) * world_texels - .5f;
+    const float fx = (x / w->size + .5f) * world_texels - .5f;
+    const float fz = (z / w->size + .5f) * world_texels - .5f;
     const float gx = std::floor(fx), gz = std::floor(fz);
     auto at = [&](int cx, int cz) {
         return static_cast<float>(v[std::clamp(static_cast<int>(gz) + cz, 0, m) * (m + 1) +
@@ -391,14 +377,22 @@ float bilinear(const uint16_t *v, float x, float z) {
     };
     const float h =
         lerp(lerp(at(0, 0), at(1, 0), fx - gx), lerp(at(0, 1), at(1, 1), fx - gx), fz - gz);
-    return world_low + h / 65535 * world_range;
+    return w->low + h / 65535 * w->range;
 }
 
 struct Header {
     char magic[4];
-    uint32_t version, seed, texels;
-    float spawn[3], yaw;
+    uint32_t texels;
+    uint64_t key;
 };
+
+void describe(World *w, const Recipe &r) {
+    *w = {};
+    w->size = r.size;
+    w->low = r.low;
+    w->range = r.range;
+    w->sea = r.sea > 0;
+}
 
 template <typename F> bool each_field(F f, const World *w) {
     const size_t cells = size_t{world_texels} * world_texels;
@@ -408,28 +402,40 @@ template <typename F> bool each_field(F f, const World *w) {
 
 } // namespace
 
-float world_ground(const World *w, float x, float z) { return bilinear(w->height, x, z); }
-float world_water(const World *w, float x, float z) { return bilinear(w->water, x, z); }
+float world_ground(const World *w, float x, float z) { return bilinear(w, w->height, x, z); }
+float world_water(const World *w, float x, float z) { return bilinear(w, w->water, x, z); }
 
-bool world_generate(World *w, Arena *a, uint32_t seed, Drainage *drainage) {
+uint64_t world_key(const Recipe &r, uint32_t seed) {
+    uint64_t key = 14695981039346656037u;
+    auto mix = [&key](const void *p, size_t n) {
+        for (size_t i = 0; i < n; i++)
+            key = (key ^ static_cast<const unsigned char *>(p)[i]) * 1099511628211u;
+    };
+    mix(&file_version, sizeof file_version);
+    mix(&seed, sizeof seed);
+    mix(&r, sizeof r); // only 4-byte members, so there is no padding
+    return key;
+}
+
+bool world_generate(World *w, Arena *a, const Recipe &r, uint32_t seed, Drainage *drainage) {
+    describe(w, r);
     if (!push_fields(w, a))
         return false;
     const size_t scratch = a->used;
     Grid g[3];
-    static constexpr int steps[3] = {90, 40, 22};
     for (int level = 0; level < 3; level++) {
-        if (!grid_push(&g[level], a, coarse_texels >> (2 - level)))
+        if (!grid_push(&g[level], a, coarse_texels >> (2 - level), r.size))
             return false;
-        grid_shape(&g[level], seed);
+        grid_shape(&g[level], r, seed);
         if (level == 0)
             for (uint32_t i = 0; i < g[0].n * g[0].n; i++)
                 g[0].height[i] = g[0].uplift[i] > 0
                                      ? 5 + 10 * fbm(static_cast<float>(i % g[0].n) * .05f,
                                                     static_cast<float>(i / g[0].n) * .05f, seed, 4)
-                                     : -60;
+                                     : (r.sea > 0 ? -60.0f : 0.0f);
         else
             grid_refine(&g[level], &g[level - 1], seed + 200);
-        grid_erode(&g[level], steps[level]);
+        grid_erode(&g[level], r, static_cast<int>(r.steps[level]));
     }
     Grid &c = g[2];
     grid_drain(&c);
@@ -452,19 +458,20 @@ bool world_generate(World *w, Arena *a, uint32_t seed, Drainage *drainage) {
                             std::fabs(sample(c.height, c.n, fx * s, fy * s + 1) - h);
             const float rough = std::min(e / c.cell, 1.4f);
             const size_t i = size_t{y} * world_texels + x;
-            f.height[i] = h + (.6f + 13 * rough) * fbm(fx * .035f, fy * .035f, seed + 300, 5);
+            f.height[i] =
+                h + (r.rough[0] + r.rough[1] * rough) * fbm(fx * .035f, fy * .035f, seed + 300, 5);
             f.water[i] = no_water;
             f.bank[i] = 1e6f;
         }
     });
-    smooth_paths(&c, px, py, donor, seed + 400);
+    smooth_paths(&c, px, py, donor, r.river[0], seed + 400);
     for (uint32_t k = static_cast<uint32_t>(coarse); k-- > 0;) {
-        const uint32_t i = c.order[k], r = c.receiver[i];
-        if (r == i || c.area[i] < river_area)
+        const uint32_t i = c.order[k], to = c.receiver[i];
+        if (to == i || c.area[i] < r.river[0])
             continue;
-        const float half = 1.6f + .0021f * std::sqrt(c.area[i]);
-        carve(&f, px[i], py[i], std::max(c.height[i] - 1, 0.0f), px[r], py[r],
-              std::max(c.height[r] - 1, 0.0f), half);
+        const float half = r.river[1] + r.river[2] * std::sqrt(c.area[i]);
+        carve(&f, r.size, r.river[3], px[i], py[i], std::max(c.height[i] - 1, 0.0f), px[to], py[to],
+              std::max(c.height[to] - 1, 0.0f), half);
     }
     sky_visibility(&c, open);
     for (size_t i = 0; i < coarse; i++)
@@ -479,17 +486,17 @@ bool world_generate(World *w, Arena *a, uint32_t seed, Drainage *drainage) {
             else if (f.bank[i] < 14)
                 h = std::max(h, water + std::min(.15f + f.bank[i] * .06f, .8f)); // the bank
             if (water < 0)
-                water = h < 0 ? 0.0f : std::min(h - 12, 0.0f);
-            w->height[i] = pack_height(h);
-            w->water[i] = pack_height(water);
+                water = !w->sea ? h - 12 : h < 0 ? 0.0f : std::min(h - 12, 0.0f);
+            w->height[i] = pack_height(w, h);
+            w->water[i] = pack_height(w, water);
             const float fx = (static_cast<float>(x) + .5f) * s,
                         fy = (static_cast<float>(y) + .5f) * s;
             uint8_t *m = w->material + i * 4;
             const float flow = sample(logarea, c.n, fx, fy);
             const float wet = std::exp(-std::max(f.bank[i], 0.0f) / 45);
             m[0] = pack_unit((flow - 8) / 20);
-            m[1] = pack_unit(.40f + .024f * (flow - 8) + .5f * wet +
-                             .28f * fbm(fx * .02f, fy * .02f, seed + 500, 4));
+            m[1] = pack_unit(r.moisture[0] + r.moisture[1] * (flow - 8) + r.moisture[2] * wet +
+                             r.moisture[3] * fbm(fx * .02f, fy * .02f, seed + 500, 4));
             m[2] = pack_unit(sample(open, c.n, fx, fy));
             m[3] = pack_unit(wet);
         }
@@ -500,7 +507,7 @@ bool world_generate(World *w, Arena *a, uint32_t seed, Drainage *drainage) {
             auto at = [&](uint32_t cx, uint32_t cy) {
                 return f.height[size_t{cy} * world_texels + cx];
             };
-            constexpr float run = 2 * world_size / world_texels;
+            const float run = 2 * r.size / world_texels;
             const float nx = at(x ? x - 1 : 0, y) - at(std::min(x + 1, m), y);
             const float nz = at(x, y ? y - 1 : 0) - at(x, std::min(y + 1, m));
             const float inv = 32767 / std::sqrt(nx * nx + nz * nz + run * run);
@@ -509,7 +516,6 @@ bool world_generate(World *w, Arena *a, uint32_t seed, Drainage *drainage) {
             n[1] = static_cast<int16_t>(nz * inv);
         }
     });
-    choose_spawn(w, &c, px, py, donor);
     if (drainage)
         *drainage = {c.height, c.area, c.receiver}; // keeps the scratch alive
     else
@@ -517,16 +523,11 @@ bool world_generate(World *w, Arena *a, uint32_t seed, Drainage *drainage) {
     return true;
 }
 
-bool world_save(const World *w, const char *path, uint32_t seed) {
+bool world_save(const World *w, const char *path, const Recipe &r, uint32_t seed) {
     FILE *file = std::fopen(path, "wb");
     if (!file)
         return false;
-    Header h{{'L', 'W', 'W', '1'},
-             file_version,
-             seed,
-             world_texels,
-             {w->spawn[0], w->spawn[1], w->spawn[2]},
-             w->spawn_yaw};
+    const Header h{{'L', 'W', 'W', '1'}, world_texels, world_key(r, seed)};
     bool ok =
         std::fwrite(&h, sizeof h, 1, file) == 1 &&
         each_field([&](const void *p, size_t n) { return std::fwrite(p, 1, n, file) == n; }, w);
@@ -536,25 +537,21 @@ bool world_save(const World *w, const char *path, uint32_t seed) {
     return ok;
 }
 
-bool world_load(World *w, Arena *a, const char *path, uint32_t seed) {
+bool world_load(World *w, Arena *a, const char *path, const Recipe &r, uint32_t seed) {
     FILE *file = std::fopen(path, "rb");
     if (!file)
         return false;
     const size_t mark = a->used;
     Header h{};
+    describe(w, r);
     const bool ok =
         std::fread(&h, sizeof h, 1, file) == 1 && !std::memcmp(h.magic, "LWW1", 4) &&
-        h.version == file_version && h.seed == seed && h.texels == world_texels &&
-        push_fields(w, a) &&
+        h.texels == world_texels && h.key == world_key(r, seed) && push_fields(w, a) &&
         each_field([&](void *p, size_t n) { return std::fread(p, 1, n, file) == n; }, w);
     std::fclose(file);
-    if (!ok) {
+    if (!ok)
         arena_rewind(a, mark);
-        return false;
-    }
-    std::memcpy(w->spawn, h.spawn, sizeof h.spawn);
-    w->spawn_yaw = h.yaw;
-    return true;
+    return ok;
 }
 
 } // namespace lw

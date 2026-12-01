@@ -83,6 +83,12 @@ void os_sleep_until_ns(uint64_t when) {
         Sleep(static_cast<DWORD>((when - now + 999'999) / 1'000'000));
 }
 
+void *os_library_open(const char *path) { return LoadLibraryA(path); }
+void *os_library_symbol(void *library, const char *name) {
+    return symbol<void *>(static_cast<HMODULE>(library), name);
+}
+void os_library_close(void *library) { FreeLibrary(static_cast<HMODULE>(library)); }
+
 void os_exit_now(int code) { TerminateProcess(GetCurrentProcess(), static_cast<UINT>(code)); }
 
 Temperatures os_temperatures() {

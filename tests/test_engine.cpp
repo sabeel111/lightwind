@@ -1,7 +1,10 @@
-#include "engine/png.h"
-#include "engine/scene.h"
+#include "content/content.h"
+#include "game/host.h"
+#include "render/engine.h"
+#include "render/png.h"
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 
 #define REQUIRE(x)                                                                                 \
     do {                                                                                           \
@@ -76,11 +79,69 @@ bool test_png() {
     return true;
 }
 
+bool text(const char *path, const char *body) {
+    FILE *f = std::fopen(path, "w");
+    if (!f)
+        return false;
+    std::fputs(body, f);
+    return std::fclose(f) == 0;
+}
+
+bool test_recipe_and_materials() {
+    const char *path = "build/test.txt";
+    lw::Recipe r;
+    REQUIRE(text(path, "size 4096 # a comment\nsea 1\nridge 1 2 3 4 5 6\nridge 6 5 4 3 2 1\n"));
+    REQUIRE(lw::recipe_load(&r, path) && r.size == 4096 && r.sea == 1 && r.range_count == 2 &&
+            r.ranges[1][0] == 6);
+    for (const char *bad :
+         {"size\n", "size x\n", "size 1 2\n", "size 1e9\n", "ridge 1 2\n", "nonsense 1\n"}) {
+        REQUIRE(text(path, bad));
+        REQUIRE(!lw::recipe_load(&r, path));
+    }
+    const lw::Recipe plain;
+    lw::Recipe other = plain;
+    other.rise += 1;
+    REQUIRE(lw::world_key(plain, 1) == lw::world_key(lw::Recipe{}, 1));
+    REQUIRE(lw::world_key(plain, 1) != lw::world_key(plain, 2) &&
+            lw::world_key(plain, 1) != lw::world_key(other, 1));
+    lw::Materials m;
+    REQUIRE(text(
+        path, "layer a\ncolor 1 2 3 4 5 6\nnoise strata\nslope 0.4 0.2 0.1\nlayer b\ncover 0.5\n"));
+    REQUIRE(lw::materials_load(&m, path) && m.count == 2 && m.layers[0].high[2] == 6 &&
+            m.layers[0].high[3] == 3);
+    REQUIRE(m.layers[0].slope[0] == 0.4f && m.layers[1].low[3] == 0.5f);
+    for (const char *bad :
+         {"", "color 1 2 3 4 5 6\n", "layer a\nnoise no\n", "layer a\nslope 1 1 0\n"}) {
+        REQUIRE(text(path, bad));
+        REQUIRE(!lw::materials_load(&m, path));
+    }
+    std::remove(path);
+    return true;
+}
+
+// However frames fall, the same time gives the same ticks; a long pause is dropped.
+bool test_fixed_step() {
+    for (const double frame : {1.0 / 30, 1.0 / 60, 1.0 / 144, 0.011}) {
+        lw::GameHost h;
+        uint32_t ticks = 0;
+        for (double t = 0; t < 10; t += frame)
+            ticks += lw::host_advance(&h, frame);
+        REQUIRE(ticks >= 598 && ticks <= 602);
+        REQUIRE(h.owed >= 0 && h.owed < 1.0 / 59);
+    }
+    lw::GameHost h;
+    REQUIRE(lw::host_advance(&h, 100) <= 15);
+    REQUIRE(lw::host_advance(&h, -5) == 0);
+    return true;
+}
+
 } // namespace
 
 int main() {
     bool ok = test_schedule();
     ok = test_scene() && ok;
     ok = test_png() && ok;
+    ok = test_recipe_and_materials() && ok;
+    ok = test_fixed_step() && ok;
     return ok ? 0 : 1;
 }

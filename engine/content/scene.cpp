@@ -1,4 +1,4 @@
-#include "engine/scene.h"
+#include "content/scene.h"
 #include <cstdio>
 #include <cstring>
 
@@ -44,21 +44,6 @@ bool scene_load(Scene *s, const char *path) {
     }
     std::fclose(f);
     return ok;
-}
-
-bool world_open(World *w, Arena *a, uint32_t seed, const char *cache_directory) {
-    char path[1024];
-    std::snprintf(path, sizeof path, "%s/world-%u.lww", cache_directory, seed);
-    if (world_load(w, a, path, seed))
-        return true;
-    std::fprintf(stderr, "world: generating seed %u, this takes a while the first time\n", seed);
-    if (!world_generate(w, a, seed, nullptr)) {
-        std::fprintf(stderr, "world: not enough memory under the RAM limit\n");
-        return false;
-    }
-    if (!world_save(w, path, seed))
-        std::fprintf(stderr, "world: cannot write %s, so it will be generated again\n", path);
-    return true;
 }
 
 } // namespace lw

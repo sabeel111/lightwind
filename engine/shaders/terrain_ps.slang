@@ -2,8 +2,15 @@
 
 struct Surface {
     float3 albedo, normal;
-    float shine;
 };
+
+// Mirrors MaterialLayer in engine/world/recipe.h. Games define the layers.
+struct Layer { float4 low, high, wet, height, slope, river; };
+
+float ramp(float2 edge, float x) {
+    float t = saturate((x - edge.x) / (edge.y - edge.x));
+    return t * t * (3 - 2 * t);
+}
 
 // Two fractal sums and the slope of the first. One tile spans `metres`.
 float4 noise(float2 p, float metres) {
@@ -11,53 +18,37 @@ float4 noise(float2 p, float metres) {
 }
 
 Surface ground(float3 p, float dist, float4 m, float3 n) {
-    float near = saturate(1 - dist / 120), mid = saturate(1 - dist / 1500);
+    float mid = saturate(1 - dist / 1500);
     float4 huge = noise(p.xz, 1830), big = noise(p.xz.yx + 91, 313), mean = noise(p.xz, 47);
     float4 fine = lerp(0.5, noise(p.xz.yx, 5.3), saturate(1 - dist / 300));
     float4 micro = lerp(0.5, noise(p.xz + 3.7, 1.27), saturate(1 - dist / 45));
     float4 face = noise(float2((p.x - p.z) * 0.7, p.y * 1.6), 61);
-    float broad = huge.x, patch = big.x, grain = mean.x;
     // Beds of rock run level across a cliff, bent a little.
-    float strata = noise(float2(p.y * 2.6 + broad * 90, (p.x + p.z) * 0.10), 130).y;
-    float slope = 1 - n.y;
-    float bare = smoothstep(0.23, 0.37, slope + (grain - 0.5) * 0.22 + (strata - 0.5) * 0.14);
-
-    // Bumps fade before they would shimmer.
-    float2 bump = (mean.zw - 0.5) * (0.45 + bare * 1.1) + (fine.zw - 0.5) * (0.6 + bare * 0.5) + (micro.zw - 0.5) * 0.7 +
-                  (big.wz - 0.5) * (0.25 + bare * 0.9);
-    float2 rocky = (face.zw - 0.5) * bare * 1.5;
-    n = normalize(n - float3(bump.x + rocky.x, rocky.y, bump.y - rocky.x));
-
-    float3 meadow = lerp(float3(0.080, 0.128, 0.026), float3(0.150, 0.165, 0.042), smoothstep(0.35, 0.7, patch));
-    float3 lush = lerp(float3(0.040, 0.092, 0.017), float3(0.078, 0.130, 0.026), big.y);
-    float3 woods = lerp(float3(0.013, 0.036, 0.010), float3(0.042, 0.074, 0.018), smoothstep(0.3, 0.7, mean.y));
-    float3 dry = lerp(float3(0.215, 0.185, 0.085), float3(0.135, 0.140, 0.052), smoothstep(0.35, 0.65, patch));
-    float3 rock = lerp(float3(0.125, 0.117, 0.108), float3(0.300, 0.275, 0.245), strata) * (0.50 + face.x);
-    float3 scree = float3(0.200, 0.185, 0.165) * (0.55 + 0.9 * grain);
-    float3 sand = float3(0.40, 0.335, 0.23) * (0.8 + 0.4 * fine.x);
-    float3 gravel = lerp(float3(0.10, 0.092, 0.082), float3(0.29, 0.27, 0.24), saturate(fine.y * 1.2 + micro.y * 1.4 - 0.9));
-    float3 snow = float3(0.80, 0.83, 0.88);
-
-    float h = p.y + (broad - 0.5) * 220 + (patch - 0.5) * 90;
-    float wet = m.y + (huge.y - 0.5) * 0.35;
-    float3 c = lerp(dry, meadow, smoothstep(0.30, 0.46, wet + (patch - 0.5) * 0.3));
-    c = lerp(c, lush, smoothstep(0.50, 0.75, wet + (big.y - 0.5) * 0.3));
-    c = lerp(c, dry * float3(0.72, 0.78, 0.7), smoothstep(380, 640, h) * 0.8);
-    c *= 0.55 + 0.90 * lerp(0.5, micro.x * 0.3 + fine.x * 0.35 + grain * 0.35, 0.4 + 0.6 * mid);
-    float tree = smoothstep(0.46, 0.58, wet * 0.55 + broad * 0.22 + grain * 0.24) * smoothstep(560, 380, h) *
-                 smoothstep(0.40, 0.26, slope) * smoothstep(0.9, 0.5, m.w) * smoothstep(4, 14, p.y);
-    c = lerp(c, woods, tree);
-    c = lerp(c, scree, smoothstep(0.15, 0.27, slope + (patch - 0.5) * 0.2) * smoothstep(220, 520, h));
-    c = lerp(c, rock, bare);
-    c = lerp(c, snow, smoothstep(690, 860, h) * smoothstep(0.42, 0.22, slope + (grain - 0.5) * 0.15));
-    c = lerp(c, sand, smoothstep(6, 2, p.y + (patch - 0.5) * 5) * (1 - bare));
-    float shore = smoothstep(0.80, 0.95, m.w + (grain - 0.5) * 0.2);
-    c = lerp(c, gravel, shore * (1 - bare * 0.5));
+    float strata = noise(float2(p.y * 2.6 + huge.x * 90, (p.x + p.z) * 0.10), 130).y;
+    float kinds[6] = { big.x, big.y, mean.y, strata, saturate(fine.y * 0.6 + micro.y * 0.7 - 0.2), face.x };
+    float slope = 1 - n.y, wet = m.y + (huge.y - 0.5) * 0.35;
+    float detail = micro.x * 0.3 + fine.x * 0.35 + mean.x * 0.35;
+    float wide = huge.x * 0.7 + big.x * 0.3 - 0.5, close = mean.x * 0.6 + strata * 0.4 - 0.5;
 
     Surface s;
-    s.albedo = c;
-    s.normal = n;
-    s.shine = 0;
+    s.albedo = 0;
+    float bumps = 0.5;
+    Layer *layers = (Layer *)push.more;
+    for (uint i = 0; i < push.a.x; i++) {
+        Layer l = layers[i];
+        float cover = l.low.w * ramp(l.wet.xy, wet + (big.y * 0.5 + mean.x * 0.5 - 0.5) * l.wet.z) *
+                      ramp(l.height.xy, p.y + wide * l.height.z) * ramp(l.slope.xy, slope + close * l.slope.z) *
+                      ramp(l.river.xy, m.w + (mean.x - 0.5) * l.river.z);
+        float3 c = lerp(l.low.rgb, l.high.rgb, smoothstep(0.3, 0.7, kinds[uint(l.high.w)]));
+        c *= 1 + l.height.w * (lerp(0.5, detail, 0.4 + 0.6 * mid) - 0.5) * 2;
+        s.albedo = lerp(s.albedo, c, cover);
+        bumps = lerp(bumps, l.wet.w, cover);
+    }
+    // Bumps fade before they would shimmer.
+    float2 bump = (mean.zw - 0.5) * (0.45 + bumps * 1.1) + (fine.zw - 0.5) * (0.6 + bumps * 0.5) +
+                  (micro.zw - 0.5) * 0.7 + (big.wz - 0.5) * (0.25 + bumps * 0.9);
+    float2 rocky = (face.zw - 0.5) * saturate(bumps * 1.2 - 0.2) * 1.5;
+    s.normal = normalize(n - float3(bump.x + rocky.x, rocky.y, bump.y - rocky.x));
     return s;
 }
 
@@ -105,7 +96,7 @@ float3 waves(float2 p, float t, float depth) {
     float3 c = s.albedo / PI * (light * saturate(dot(s.normal, sun)) + ambient + bounce);
 
     float cover = smoothstep(0.0, 0.10, depth) * inside;
-    if (inside < 0.5) { cover = 1; depth = 60; }
+    if (inside < 0.5 && f.screen.w > 0) { cover = 1; depth = 60; }
     if (cover > 0) {
         float3 w = waves(world.xz, f.camera.w, depth);
         float cosv = saturate(dot(w, v));

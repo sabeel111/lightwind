@@ -1,7 +1,13 @@
 #pragma once
-#include "engine/engine.h"
+#include <cstdint>
 
 namespace lw {
+
+// Where the eye is. Yaw 0 looks north (-z). Radians.
+struct Camera {
+    float position[3] = {};
+    float yaw = 0, pitch = 0;
+};
 
 constexpr uint32_t max_cameras = 16;
 
@@ -24,8 +30,5 @@ struct Scene {
 };
 
 bool scene_load(Scene *s, const char *path); // says what is wrong, and on which line
-
-// The world for a seed, from the cache when it is there.
-bool world_open(World *w, Arena *a, uint32_t seed, const char *cache_directory);
 
 } // namespace lw

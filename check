@@ -56,7 +56,41 @@ links() {
 
 links >"$log" || fail "wiki links"
 echo "ok    wiki links"
-step "format" bash -c 'find src tests -name "*.h" -o -name "*.cpp" | xargs clang-format --dry-run -Werror'
+step "format" bash -c 'find engine apps games tests -name "*.h" -o -name "*.cpp" | xargs clang-format --dry-run -Werror'
+
+# The engine knows how; the game says what. ROOT is where to look.
+separate() {
+    local root=$1 game name bad=0
+    for game in "$root"/games/*/; do
+        name=$(basename "$game")
+        if grep -rniE "games/$name|$name" "$root/engine" "$root/apps"; then
+            echo "engine or apps name the game $name"
+            bad=1
+        fi
+    done
+    if grep -rnE '#include.*games/' "$root/engine" "$root/apps"; then bad=1; fi
+    if grep -rnE '#include *"' "$root/games" | grep -v '#include "game/game.h"'; then
+        echo "a game includes more than the interface"
+        bad=1
+    fi
+    if grep -rnE '#include *<(vulkan|SDL)' "$root/games"; then bad=1; fi
+    return $bad
+}
+separate . >"$log" || fail "engine and game are mixed"
+echo "ok    engine and game are separate"
+# And prove that each kind of mixing is noticed.
+plant() {
+    rm -rf build/mixed
+    mkdir -p build/mixed
+    cp -r engine apps games build/mixed
+    echo "$2" >>"build/mixed/$1"
+    if separate build/mixed >"$log"; then fail "mixing was not caught: $1"; fi
+    echo "ok    caught mixing in $1"
+}
+plant engine/render/engine.cpp '// for first_light'
+plant apps/view.cpp '#include "games/x.h"'
+plant games/first_light/game.cpp '#include "render/engine.h"'
+rm -rf build/mixed
 
 configure dev -DCMAKE_BUILD_TYPE=Debug
 configure asan -DCMAKE_BUILD_TYPE=Debug -DLW_SANITIZE=address,undefined
@@ -74,18 +108,19 @@ windows() {
     ln -sfn /usr/include/vulkan "$out/include/vulkan"
     ln -sfn /usr/include/vk_video "$out/include/vk_video"
     local cxx=(x86_64-w64-mingw32-g++ -std=c++20 -Wall -Wextra -Werror -fno-exceptions -fno-rtti
-        -Isrc -isystem "$out/include")
+        -Iengine -isystem "$out/include")
     for f in handle memory platform_windows safety; do
-        "${cxx[@]}" -c "src/core/$f.cpp" -o "$out/$f.o" || return 1
+        "${cxx[@]}" -c "engine/core/$f.cpp" -o "$out/$f.o" || return 1
     done
     ln -sfn /usr/include/SDL3 "$out/include/SDL3"
-    for f in gpu/device gpu/memory world/world engine/engine engine/png engine/scene \
-        plugins/atmosphere plugins/terrain plugins/tonemap main view; do
-        "${cxx[@]}" -isystem build/release/shaders -c "src/$f.cpp" -o "$out/${f//\//_}.o" || return 1
+    for f in engine/{gpu/device,gpu/memory,world/world,render/engine,render/png,content/scene,content/content} \
+        engine/{game/host,plugins/atmosphere,plugins/terrain,plugins/tonemap} apps/{lightwind,view} $(printf "%s " games/*/game.cpp); do
+        f=${f%.cpp}
+        "${cxx[@]}" -isystem build/release/shaders -c "$f.cpp" -o "$out/${f//\//_}.o" || return 1
     done
     # Operating system headers belong only in the platform files.
-    ! grep -nE '#include <(unistd|windows|dlfcn|sys/|pthread)' -r src --include='*.h' --include='*.cpp' |
-        grep -v 'src/core/platform_' || return 1
+    ! grep -nE '#include <(unistd|windows|dlfcn|sys/|pthread)' -r engine apps --include='*.h' --include='*.cpp' |
+        grep -v 'engine/core/platform_' || return 1
 }
 skipped=
 if command -v x86_64-w64-mingw32-g++ >/dev/null; then
@@ -101,17 +136,22 @@ step "world test" build/release/test_world
 mkdir -p build/run
 cat >build/run/lw <<'SH'
 #!/usr/bin/env bash
-exec "build/$1/lightwind" run --scene scenes/first_light.scene "${@:2}"
+exec "build/$1/lightwind" run --game games/first_light "${@:2}"
 SH
 chmod +x build/run/lw
+for game in games/*/; do
+    name=$(basename "$game")
+    step "replay $name" build/release/lightwind replay --game "$game" --library "build/release/games/$name.so" --frames 600
+    step "replay $name, asan" build/asan/lightwind replay --game "$game" --library "build/asan/games/$name.so" --frames 120
+    step "run $name, measured" build/release/lightwind run --game "$game" --measure --frames 300
+done
 step "run, validated, asan" build/run/lw asan --validate --frames 12 --size 640x360 --timeout 200
-step "run, measured" build/run/lw release --measure --frames 400
 caught "budget violation" '"over_budget": true' build/run/lw release --measure --frames 60 --budget-scale 0.01
 caught "VRAM over the cap" "over the VRAM cap" build/run/lw release --frames 2 --vram-mib 100
 caught "run over its time" '"stopped": "timeout"' build/run/lw release --frames 2000000 --timeout 1
 step "render" build/run/lw release --frames 20 --capture 18 --size 640x360 --out build/run
 step "same frame again" bash -c 'cp build/run/flight-00018.png build/run/first.png &&
-    build/release/lightwind run --scene scenes/first_light.scene --frames 20 --capture 18 --size 640x360 --out build/run &&
+    build/run/lw release --frames 20 --capture 18 --size 640x360 --out build/run &&
     cmp build/run/first.png build/run/flight-00018.png'
 
 # Every GPU here must work, not only the preferred one.
@@ -137,10 +177,10 @@ mutant() {
     local file=$1 edit=$2 dir=build/mutant
     rm -rf "$dir"
     mkdir -p "$dir"
-    cp -r src tests "$dir"
-    sed -i "$edit" "$dir/src/$file"
-    ! cmp -s "src/$file" "$dir/src/$file" || fail "mutant did not change $file: $edit"
-    clang++ -std=c++20 -g -I"$dir/src" "$dir"/src/core/{handle,memory,platform_linux,safety}.cpp "$dir/tests/test_core.cpp" \
+    cp -r engine tests "$dir"
+    sed -i "$edit" "$dir/engine/$file"
+    ! cmp -s "engine/$file" "$dir/engine/$file" || fail "mutant did not change $file: $edit"
+    clang++ -std=c++20 -g -I"$dir/engine" "$dir"/engine/core/{handle,memory,platform_linux,safety}.cpp "$dir/tests/test_core.cpp" \
         -o "$dir/test" -ldl -pthread >"$log" 2>&1 || fail "mutant does not compile: $edit"
     if timeout 60 "$dir/test" >"$log" 2>&1; then fail "mutant survived: $file: $edit"; fi
     echo "ok    killed mutant $file: $edit"

@@ -1,9 +1,11 @@
 #pragma once
+#include "content/scene.h"
 #include "core/safety.h"
 #include "gpu/memory.h"
-#include "world/world.h"
 
 namespace lw {
+
+struct Content;
 
 constexpr uint32_t frames_in_flight = 2;
 constexpr uint32_t max_plugins = 16;
@@ -12,11 +14,6 @@ constexpr VkFormat depth_format = VK_FORMAT_D32_SFLOAT;
 constexpr VkFormat output_format = VK_FORMAT_R8G8B8A8_UNORM;
 constexpr VkSampleCountFlagBits scene_samples = VK_SAMPLE_COUNT_4_BIT; // always supported
 
-struct Camera {
-    float position[3] = {};
-    float yaw = 0, pitch = 0; // radians; yaw 0 looks north (-z)
-};
-
 // Mirrors Frame in shaders/common.slang. Only vec4s, so every layout rule agrees.
 struct FrameData {
     float view_proj[4][4];  // rows
@@ -24,9 +21,9 @@ struct FrameData {
     float right[4];         // axis, tangent of half the horizontal field of view
     float up[4];            // axis, tangent of half the vertical field of view
     float forward[4];       // axis, exposure
-    float sun[4];           // direction to the sun, height of the camera above the ground
+    float sun[4];           // direction to the sun, 0
     float world[4];         // size, low, range, texels
-    float screen[4];        // width, height, frame, 0
+    float screen[4];        // width, height, frame, 1 if there is a sea
     uint32_t atmosphere[4]; // transmittance, multiple scattering, sky view, aerial
     uint32_t terrain[4];    // height, water, normal, material
     uint32_t lighting[4];   // sun shadow, scene color, 0, 0
@@ -75,7 +72,7 @@ struct PluginStats {
 struct Engine {
     Device *device = nullptr;
     Gpu gpu;
-    const World *world = nullptr;
+    const Content *content = nullptr; // for plugins
     uint32_t width = 0, height = 0;
 
     VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
@@ -106,7 +103,7 @@ struct Engine {
     float seconds = 0;
 };
 
-bool engine_create(Engine *e, Device *d, const World *w, uint64_t vram_limit, uint32_t width,
+bool engine_create(Engine *e, Device *d, const Content *c, uint64_t vram_limit, uint32_t width,
                    uint32_t height, const Plugin *const *plugins, uint32_t count);
 void engine_destroy(Engine *e);
 bool engine_resize(Engine *e, uint32_t width, uint32_t height);

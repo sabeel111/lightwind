@@ -22,7 +22,7 @@ void destroy(Engine *e, void *state) {
 }
 
 void update(Engine *e, void *state, FrameContext *f) {
-    const PushData push{f->data_address, 0, {e->output_index, 0, 0, 0}, {}};
+    const PushData push{f->data_address, 0, 0, 0, {e->output_index, 0, 0, 0}, {}};
     engine_push(e, f->cmd, &push, sizeof push);
     vkCmdBindPipeline(f->cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                       static_cast<Tonemap *>(state)->pipeline);

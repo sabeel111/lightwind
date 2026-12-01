@@ -1,0 +1,17 @@
+# An island, only for tests: a game may change its own world freely.
+size 16384
+low -200
+range 2200
+sea 1
+coast 0.80 0.22 0.18        # radius, roughness, warp
+plain 0.012
+hills 0.10 4 3              # rise, frequency, how rare high ones are
+#     direction   offset bend sharpness rise
+ridge 0.75 0.66   0      0.25 9         1
+rise 165
+steep 0.62 1.27
+creep 0.45
+steps 90 40 22
+rough 0.6 13
+river 400000 1.6 0.0021 24  # area that starts one, half width, growth, bank rise
+moisture 0.40 0.024 0.5 0.28

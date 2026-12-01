@@ -1,4 +1,4 @@
-#include "engine/engine.h"
+#include "render/engine.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -192,12 +192,6 @@ void fill_frame(Engine *e, const Camera &c, FrameData *f) {
     // Eyes adapt: a fixed curve from noon to twilight keeps runs repeatable.
     const float day = std::fmin(std::fmax((f->sun[1] + .12f) / .42f, 0.0f), 1.0f);
     f->forward[3] = 10.0f + 90.0f * std::pow(1 - day, 4.0f);
-    f->sun[3] =
-        c.position[1] - std::fmax(world_ground(e->world, c.position[0], c.position[2]), 0.0f);
-    f->world[0] = world_size;
-    f->world[1] = world_low;
-    f->world[2] = world_range;
-    f->world[3] = static_cast<float>(world_texels);
     f->screen[0] = static_cast<float>(e->width);
     f->screen[1] = static_cast<float>(e->height);
     f->screen[2] = static_cast<float>(e->frame % 4096);
@@ -308,12 +302,12 @@ bool plugins_schedule(const Plugin *const *plugins, uint32_t count, uint32_t *or
     return true;
 }
 
-bool engine_create(Engine *e, Device *d, const World *w, uint64_t vram_limit, uint32_t width,
+bool engine_create(Engine *e, Device *d, const Content *c, uint64_t vram_limit, uint32_t width,
                    uint32_t height, const Plugin *const *plugins, uint32_t count) {
     e->device = d;
     e->gpu.device = d;
     e->gpu.vram.limit = vram_limit;
-    e->world = w;
+    e->content = c;
     e->width = width;
     e->height = height;
     e->color_index = e->sampled_count++;

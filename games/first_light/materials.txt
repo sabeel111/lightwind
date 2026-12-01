@@ -1,0 +1,66 @@
+# Later layers cover earlier ones. Colors are linear: a low and a high one, mixed by noise.
+# wet, height, slope, river: where it starts, where it is full, and noise on that edge.
+layer dry
+color 0.215 0.185 0.085  0.135 0.140 0.052
+noise patches
+
+layer meadow
+color 0.080 0.128 0.026  0.150 0.165 0.042
+noise patches
+wet 0.30 0.46 0.3
+
+layer lush
+color 0.040 0.092 0.017  0.078 0.130 0.026
+noise wide
+wet 0.50 0.75 0.3
+
+layer highland
+color 0.155 0.144 0.060  0.098 0.109 0.037
+noise patches
+cover 0.8
+height 380 640 300
+
+layer woods
+color 0.013 0.036 0.010  0.042 0.074 0.018
+noise clumps
+wet 0.52 0.66 0.75
+height 560 380 300
+slope 0.40 0.26 0.1
+river 0.9 0.5 0
+detail 0.6
+
+layer scree
+color 0.110 0.102 0.091  0.290 0.268 0.239
+noise clumps
+height 220 520 300
+slope 0.15 0.27 0.15
+bumps 0.7
+
+layer rock
+color 0.115 0.107 0.098  0.245 0.226 0.202
+noise crags
+slope 0.23 0.37 0.36
+bumps 1
+detail 0.35
+
+layer snow
+color 0.80 0.83 0.88  0.80 0.83 0.88
+height 690 860 300
+slope 0.42 0.22 0.15
+bumps 0.3
+detail 0.1
+
+layer sand
+color 0.36 0.30 0.205  0.44 0.37 0.255
+noise pebbles
+height 6 2 5
+slope 0.40 0.23 0.2
+bumps 0.2
+detail 0.3
+
+layer gravel
+color 0.10 0.092 0.082  0.29 0.27 0.24
+noise pebbles
+river 0.80 0.95 0.2
+bumps 0.5
+detail 0.3

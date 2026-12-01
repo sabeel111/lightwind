@@ -24,6 +24,10 @@ uint32_t os_logical_cpus();
 
 uint64_t os_now_ns();
 void os_sleep_until_ns(uint64_t when);
+void *os_library_open(const char *path); // null on failure
+void *os_library_symbol(void *library, const char *name);
+void os_library_close(void *library);
+
 void os_exit_now(int code); // ends the process without cleanup
 
 // Reads every sensor it can find. A missing sensor is unknown, never zero.

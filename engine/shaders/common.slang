@@ -9,7 +9,8 @@ struct Frame {
 
 struct Push {
     Frame *frame;
-    uint64_t data;   // a plugin's own buffer
+    uint64_t data, more; // a plugin's own buffers
+    uint64_t unused;
     uint4 a;
     uint4 b;
 };

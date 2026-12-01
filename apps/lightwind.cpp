@@ -1,7 +1,8 @@
 // The lightwind command. Results are JSON; messages go to stderr.
-#include "engine/png.h"
-#include "engine/scene.h"
+#include "content/content.h"
+#include "game/host.h"
 #include "plugins/plugins.h"
+#include "render/png.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -12,8 +13,9 @@ namespace {
 using ull = unsigned long long;
 
 struct Options {
-    const char *gpu = nullptr, *scene = nullptr, *out = nullptr, *cache = "build",
-               *budget_scale = nullptr;
+    const char *gpu = nullptr, *game = nullptr, *scene = "main.scene", *out = nullptr,
+               *cache = "build", *budget_scale = nullptr;
+    const char *library = nullptr;
     const char *camera = nullptr;
     uint32_t width = 1920, height = 1080, frames = 60;
     uint64_t vram_mib = 0;
@@ -159,7 +161,9 @@ int run_engine(const Options &o, const lw::Scene &scene, lw::Device *d, lw::Engi
 
 int run(const Options &o) {
     lw::Scene scene;
-    if (!o.scene || !lw::scene_load(&scene, o.scene))
+    char scene_path[1024];
+    std::snprintf(scene_path, sizeof scene_path, "%s/%s", o.game ? o.game : "", o.scene);
+    if (!o.game || !lw::scene_load(&scene, scene_path))
         return 2;
     if (o.camera) {
         uint32_t found = scene.camera_count;
@@ -191,10 +195,11 @@ int run(const Options &o) {
     ram.limit = l.ram;
     lw::Watchdog *dog = lw::watchdog_start(l);
     lw::Arena a;
-    lw::World w;
+    auto *content = static_cast<lw::Content *>(nullptr);
     int code = 1;
-    if (lw::arena_create(&a, &ram, "run", size_t{4} << 30) &&
-        lw::world_open(&w, &a, scene.seed, o.cache)) {
+    if (lw::arena_create(&a, &ram, "run", size_t{4} << 30))
+        content = static_cast<lw::Content *>(lw::arena_push(&a, sizeof(lw::Content), 16));
+    if (content && lw::content_load(content, &a, o.game, scene.seed, o.cache)) {
         char path[1024];
         FILE *report = stdout;
         if (o.out) {
@@ -204,9 +209,9 @@ int run(const Options &o) {
         lw::Engine e;
         if (!report)
             std::fprintf(stderr, "run: cannot write %s; does the directory exist?\n", path);
-        else if (lw::engine_create(&e, &d, &w, l.vram, o.width, o.height, lw::all_plugins,
+        else if (lw::engine_create(&e, &d, content, l.vram, o.width, o.height, lw::all_plugins,
                                    lw::plugin_total))
-            code = run_engine(o, scene, &d, &e, &a, &w, dog, report);
+            code = run_engine(o, scene, &d, &e, &a, &content->world, dog, report);
         lw::engine_destroy(&e);
         if (report && report != stdout)
             std::fclose(report);
@@ -214,6 +219,76 @@ int run(const Options &o) {
     lw::arena_destroy(&a);
     lw::watchdog_end(dog);
     return lw::device_destroy(&d) ? code : 1;
+}
+
+// Made-up input that presses every key and moves the mouse, the same every time.
+LwInput scripted(uint32_t tick, uint32_t player) {
+    LwInput in{};
+    uint32_t h = (tick / 20) * 2654435761u ^ player * 40503u;
+    for (int i = 0; i < 8; i++) {
+        h = (h ^ (h >> 15)) * 0x2c1b3c6du;
+        in.held[i] = h;
+        in.pressed[i] = tick % 20 ? 0 : h;
+    }
+    in.look[0] = static_cast<float>(h & 31) - 15;
+    in.look[1] = static_cast<float>((h >> 8) & 31) - 15;
+    in.wheel = tick % 50 ? 0.0f : static_cast<float>(h >> 16 & 3) - 1;
+    return in;
+}
+
+int replay(const Options &o) {
+    lw::Scene scene;
+    char path[1024];
+    std::snprintf(path, sizeof path, "%s/%s", o.game ? o.game : "", o.scene);
+    if (!o.game || !o.library || !lw::scene_load(&scene, path))
+        return 2;
+    lw::Budget ram;
+    ram.limit = lw::limits_for(lw::os_ram_available(), 0).ram;
+    lw::Arena a;
+    lw::arena_create(&a, &ram, "replay", size_t{4} << 30);
+    auto *content = static_cast<lw::Content *>(lw::arena_push(&a, sizeof(lw::Content), 16));
+    lw::GameHost hosts[2];
+    uint32_t bytes = 0;
+    uint64_t moved = 0;
+    bool same = content && lw::content_load(content, &a, o.game, scene.seed, o.cache);
+    for (lw::GameHost &h : hosts)
+        same = same && lw::host_open(&h, &a, o.library, &content->world);
+    if (same) {
+        bytes = hosts[0].game->state_bytes;
+        void *first = lw::arena_push(&a, bytes, 16);
+        same = first != nullptr;
+        if (same)
+            std::memcpy(first, hosts[0].now, bytes);
+        // The second run asks for views and is copied half way, as a network would. Neither
+        // may change anything.
+        for (uint32_t n = 0; n < o.frames && same; n++) {
+            LwInput in[LW_MAX_PLAYERS];
+            for (uint32_t i = 0; i < LW_MAX_PLAYERS; i++)
+                in[i] = scripted(n, i);
+            lw::host_tick(&hosts[0], in, LW_MAX_PLAYERS);
+            lw::host_tick(&hosts[1], in, LW_MAX_PLAYERS);
+            LwView view;
+            lw::host_view(&hosts[1], n % LW_MAX_PLAYERS, &view);
+            if (n == o.frames / 2) {
+                void *saved = lw::arena_push(&a, bytes, 16);
+                same = saved != nullptr;
+                if (same) {
+                    std::memcpy(saved, hosts[1].now, bytes);
+                    std::memset(hosts[1].now, 0xAB, bytes);
+                    std::memcpy(hosts[1].now, saved, bytes);
+                }
+            }
+            same = same && !std::memcmp(hosts[0].now, hosts[1].now, bytes);
+            moved = n;
+        }
+        same = same && std::memcmp(first, hosts[0].now, bytes) != 0; // it must do something
+    }
+    std::printf("{\"ticks\": %llu, \"players\": %d, \"state_bytes\": %u, \"identical\": %s}\n",
+                static_cast<ull>(moved + 1), LW_MAX_PLAYERS, bytes, same ? "true" : "false");
+    for (lw::GameHost &h : hosts)
+        lw::host_close(&h);
+    lw::arena_destroy(&a);
+    return same ? 0 : 1;
 }
 
 bool parse(int argc, char **argv, Options *o) {
@@ -231,7 +306,11 @@ bool parse(int argc, char **argv, Options *o) {
             return false;
         const char *v = argv[i];
         const auto number = static_cast<uint32_t>(std::strtoul(v, nullptr, 10));
-        if (!std::strcmp(k, "--gpu"))
+        if (!std::strcmp(k, "--game"))
+            o->game = v;
+        else if (!std::strcmp(k, "--library"))
+            o->library = v;
+        else if (!std::strcmp(k, "--gpu"))
             o->gpu = v;
         else if (!std::strcmp(k, "--scene"))
             o->scene = v;
@@ -278,14 +357,19 @@ int main(int argc, char **argv) {
             return probe(o.gpu);
         if (!std::strcmp(command, "run"))
             return run(o);
+        if (!std::strcmp(command, "replay"))
+            return replay(o);
     }
     std::fprintf(
         stderr,
         "usage: lightwind gpus\n"
         "       lightwind probe [--gpu NAME]\n"
-        "       lightwind run --scene FILE [--camera NAME] [--gpu NAME] [--size WxH]\n"
+        "       lightwind run --game DIR [--scene FILE] [--camera NAME] [--gpu NAME] [--size WxH]\n"
         "           [--frames N] [--capture N,N] [--out DIR] [--cache DIR] [--measure]\n"
         "           [--validate] [--vram-mib N] [--timeout SECONDS] [--budget-scale X]\n"
+        "       lightwind replay --game DIR --library FILE [--frames TICKS] [--cache DIR]\n"
+        "replay steps a game twice with the same made-up input, without a GPU, and\n"
+        "fails unless both end in exactly the same state.\n"
         "--measure fails the run when a budget is broken. Do not capture while measuring.\n");
     return 2;
 }

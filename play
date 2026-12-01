@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
-# Builds Lightwind if needed and opens the world. Options go to lightwind-view.
+# Builds Lightwind if needed and opens a game: ./play [NAME]. Other options go to lightwind-view.
 set -euo pipefail
 cd "$(dirname "$0")"
+if [[ $# -gt 0 && $1 != --* ]]; then
+    game=$1
+    shift
+else
+    game=first_light
+fi
+[[ -f games/$game/game.cpp ]] || { echo "no game named $game. There are: $(ls games | xargs)"; exit 2; }
+jobs=$(awk -v n="$(nproc)" '/MemAvailable/ {j = int($2 / 700000); print j < 1 ? 1 : j < n ? j : n}' /proc/meminfo)
 cmake -S . -B build/release -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DLW_LTO=ON >/dev/null
-cmake --build build/release -j "$(awk -v n="$(nproc)" '/MemAvailable/ {j = int($2 / 700000); print j < 1 ? 1 : j < n ? j : n}' /proc/meminfo)" --target lightwind-view
-exec build/release/lightwind-view "$@"
+cmake --build build/release -j "$jobs" --target lightwind-view "game_$game"
+exec build/release/lightwind-view --game "games/$game" --library "build/release/games/$game.so" "$@"

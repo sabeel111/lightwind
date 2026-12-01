@@ -79,7 +79,7 @@ void update(Engine *e, void *state, FrameContext *f) {
     d.pMemoryBarriers = &m;
     vkCmdPipelineBarrier2(f->cmd, &d);
     for (uint32_t i = a->fixed_done ? 2 : 0; i < tables; i++) {
-        const PushData push{f->data_address, 0, {a->storage[i], 0, 0, 0}, {}};
+        const PushData push{f->data_address, 0, 0, 0, {a->storage[i], 0, 0, 0}, {}};
         engine_push(e, f->cmd, &push, sizeof push);
         vkCmdBindPipeline(f->cmd, VK_PIPELINE_BIND_POINT_COMPUTE, a->compute[i]);
         vkCmdDispatch(f->cmd, extent[i][0] / group[i][0], extent[i][1] / group[i][1],
@@ -92,7 +92,7 @@ void update(Engine *e, void *state, FrameContext *f) {
 
 void draw(Engine *e, void *state, FrameContext *f) {
     auto *a = static_cast<Atmosphere *>(state);
-    const PushData push{f->data_address, 0, {}, {}};
+    const PushData push{f->data_address, 0, 0, 0, {}, {}};
     engine_push(e, f->cmd, &push, sizeof push);
     vkCmdBindPipeline(f->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, a->sky);
     vkCmdDraw(f->cmd, 3, 1, 0, 0);

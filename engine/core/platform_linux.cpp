@@ -102,6 +102,10 @@ uint64_t os_ram_resident() {
 
 uint32_t os_logical_cpus() { return static_cast<uint32_t>(sysconf(_SC_NPROCESSORS_ONLN)); }
 
+void *os_library_open(const char *path) { return dlopen(path, RTLD_NOW | RTLD_LOCAL); }
+void *os_library_symbol(void *library, const char *name) { return dlsym(library, name); }
+void os_library_close(void *library) { dlclose(library); }
+
 void os_exit_now(int code) { _exit(code); }
 
 uint64_t os_now_ns() {

@@ -1,3 +1,4 @@
+#include "content/content.h"
 #include "plugins/plugins.h"
 #include <algorithm>
 #include <cmath>
@@ -11,9 +12,6 @@ namespace lw {
 namespace {
 
 constexpr uint32_t quads = 32, max_nodes = 4096, shadow_texels = 2048, shadow_slices = 16;
-constexpr float leaf_size = 128;    // metres: 4 m between vertices, like the data
-constexpr float world_span = 65536; // the sea continues past the world's edge
-constexpr float bounds_cell = world_size / 256;
 constexpr uint32_t bounds_levels = 9; // 256 cells of 64 m, down to one
 constexpr float reach = 2.6f;         // a node splits nearer than this many times its size
 
@@ -22,10 +20,11 @@ struct Node {
 };
 
 struct Terrain {
+    float leaf, span, half, low_limit, high_limit; // metres, from the world
     Image height, water, normal, material, shadow, noise;
     uint32_t sampled[6], shadow_storage;
     VkPipeline compute = VK_NULL_HANDLE, pipeline = VK_NULL_HANDLE;
-    Buffer indices, nodes[frames_in_flight];
+    Buffer indices, layers, nodes[frames_in_flight];
     uint32_t count = 0;
     bool shadow_ready = false;
     float low[bounds_levels][256 * 256], high[bounds_levels][256 * 256];
@@ -146,8 +145,8 @@ void make_bounds(Terrain *t, const World *w) {
                     lo = std::min(lo, h);
                     hi = std::max(hi, h);
                 }
-            t->low[0][y * 256 + x] = world_low + static_cast<float>(lo) / 65535 * world_range;
-            t->high[0][y * 256 + x] = world_low + static_cast<float>(hi) / 65535 * world_range;
+            t->low[0][y * 256 + x] = w->low + static_cast<float>(lo) / 65535 * w->range;
+            t->high[0][y * 256 + x] = w->low + static_cast<float>(hi) / 65535 * w->range;
         }
     for (uint32_t l = 1; l < bounds_levels; l++) {
         const uint32_t n = 256u >> l;
@@ -191,18 +190,18 @@ bool visible(const FrameData *f, const float lo[3], const float hi[3]) {
 
 void select(Select *s, float x, float z, float size) {
     float lo[3] = {x, -1, z}, hi[3] = {x + size, 1, z + size};
-    constexpr float half = world_size / 2;
+    const float half = s->t->half;
     if (x >= -half && z >= -half && x + size <= half && z + size <= half) {
         uint32_t l = 0;
-        for (float c = bounds_cell; c < size && l + 1 < bounds_levels; c *= 2)
+        for (float c = half / 128; c < size && l + 1 < bounds_levels; c *= 2)
             l++;
         const auto ix = static_cast<uint32_t>((x + half) / size),
                    iz = static_cast<uint32_t>((z + half) / size);
         lo[1] = s->t->low[l][iz * (256u >> l) + ix];
         hi[1] = s->t->high[l][iz * (256u >> l) + ix];
     } else if (x < half && z < half && x + size > -half && z + size > -half) {
-        lo[1] = world_low;
-        hi[1] = world_low + world_range;
+        lo[1] = s->t->low_limit;
+        hi[1] = s->t->high_limit;
     }
     if (!visible(s->f, lo, hi))
         return;
@@ -212,7 +211,7 @@ void select(Select *s, float x, float z, float size) {
         d2 += d * d;
     }
     const float split = size * reach;
-    if (size > leaf_size && d2 < split * split) {
+    if (size > s->t->leaf && d2 < split * split) {
         for (int k = 0; k < 4; k++)
             select(s, x + (k & 1 ? size / 2 : 0), z + (k & 2 ? size / 2 : 0), size / 2);
         return;
@@ -224,7 +223,12 @@ void select(Select *s, float x, float z, float size) {
 bool create(Engine *e, void **state) {
     auto *t = new Terrain;
     *state = t;
-    const World *w = e->world;
+    const World *w = &e->content->world;
+    t->leaf = w->size / 128; // a vertex for every texel of the data
+    t->span = w->size * 4;   // what lies at the edge continues past it
+    t->half = w->size / 2;
+    t->low_limit = w->low;
+    t->high_limit = w->low + w->range;
     if (!upload(e, &t->height, VK_FORMAT_R16_UNORM, w->height, 2) ||
         !upload(e, &t->water, VK_FORMAT_R16_UNORM, w->water, 2) ||
         !upload(e, &t->normal, VK_FORMAT_R16G16_SNORM, w->normal, 4) ||
@@ -243,6 +247,10 @@ bool create(Engine *e, void **state) {
         !buffer_create(&e->gpu, &t->indices, index_count * 2, VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
                        Place::host))
         return false;
+    if (!buffer_create(&e->gpu, &t->layers, sizeof(MaterialLayer) * max_layers,
+                       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Place::host))
+        return false;
+    std::memcpy(t->layers.mapped, e->content->materials.layers, sizeof(MaterialLayer) * max_layers);
     for (Buffer &b : t->nodes)
         if (!buffer_create(&e->gpu, &b, max_nodes * sizeof(Node),
                            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Place::host))
@@ -276,6 +284,7 @@ void destroy(Engine *e, void *state) {
     for (Image *i : {&t->height, &t->water, &t->normal, &t->material, &t->shadow, &t->noise})
         image_destroy(&e->gpu, i);
     buffer_destroy(&e->gpu, &t->indices);
+    buffer_destroy(&e->gpu, &t->layers);
     for (Buffer &b : t->nodes)
         buffer_destroy(&e->gpu, &b);
     vkDestroyPipeline(e->device->device, t->compute, nullptr);
@@ -290,7 +299,13 @@ void update(Engine *e, void *state, FrameContext *f) {
     f->data->lighting[0] = t->sampled[4];
     f->data->lighting[2] = t->sampled[5];
     Select s{t, f->data, static_cast<Node *>(t->nodes[f->slot].mapped), 0};
-    select(&s, -world_span / 2, -world_span / 2, world_span);
+    const World &w = e->content->world;
+    f->data->world[0] = w.size;
+    f->data->world[1] = w.low;
+    f->data->world[2] = w.range;
+    f->data->world[3] = static_cast<float>(world_texels);
+    f->data->screen[3] = w.sea ? 1 : 0;
+    select(&s, -t->span / 2, -t->span / 2, t->span);
     t->count = s.count;
 
     // The sun is slow: one slice a frame, but everything at once the first time.
@@ -299,7 +314,8 @@ void update(Engine *e, void *state, FrameContext *f) {
     vkCmdBindPipeline(f->cmd, VK_PIPELINE_BIND_POINT_COMPUTE, t->compute);
     constexpr uint32_t rows = shadow_texels / shadow_slices;
     for (uint32_t i = 0; i < slices; i++) {
-        const PushData push{f->data_address, 0, {t->shadow_storage, (first + i) * rows, 0, 0}, {}};
+        const PushData push{
+            f->data_address, 0, 0, 0, {t->shadow_storage, (first + i) * rows, 0, 0}, {}};
         engine_push(e, f->cmd, &push, sizeof push);
         vkCmdDispatch(f->cmd, shadow_texels / 8, rows / 8, 1);
     }
@@ -309,7 +325,12 @@ void update(Engine *e, void *state, FrameContext *f) {
 
 void draw(Engine *e, void *state, FrameContext *f) {
     auto *t = static_cast<Terrain *>(state);
-    const PushData push{f->data_address, t->nodes[f->slot].address, {}, {}};
+    const PushData push{f->data_address,
+                        t->nodes[f->slot].address,
+                        t->layers.address,
+                        0,
+                        {e->content->materials.count, 0, 0, 0},
+                        {}};
     engine_push(e, f->cmd, &push, sizeof push);
     vkCmdBindPipeline(f->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, t->pipeline);
     vkCmdBindIndexBuffer(f->cmd, t->indices.buffer, 0, VK_INDEX_TYPE_UINT16);

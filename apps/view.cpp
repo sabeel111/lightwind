@@ -1,5 +1,6 @@
 // lightwind-view: the same engine in a window. Only this file knows about SDL.
-#include "engine/scene.h"
+#include "content/content.h"
+#include "game/host.h"
 #include "plugins/plugins.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
@@ -93,53 +94,6 @@ void swapchain_destroy(Swapchain *s, const lw::Device &d) {
     vkDestroySwapchainKHR(d.device, s->chain, nullptr);
 }
 
-struct Player {
-    lw::Camera camera;
-    float velocity[3] = {};
-    float speed = 40;
-    bool walking = false;
-    float time_rate = 0; // degrees of sun per second
-    float elevation = 28, azimuth = 235;
-};
-
-float surface(const lw::World *w, float x, float z) {
-    return std::max(lw::world_ground(w, x, z), lw::world_water(w, x, z));
-}
-
-void move(Player *p, const lw::World *w, float dt) {
-    int n = 0;
-    const bool *k = SDL_GetKeyboardState(&n);
-    const float f = static_cast<float>(k[SDL_SCANCODE_W]) - static_cast<float>(k[SDL_SCANCODE_S]);
-    const float r = static_cast<float>(k[SDL_SCANCODE_D]) - static_cast<float>(k[SDL_SCANCODE_A]);
-    const float u =
-        static_cast<float>(k[SDL_SCANCODE_SPACE]) - static_cast<float>(k[SDL_SCANCODE_LCTRL]);
-    const float cy = std::cos(p->camera.yaw), sy = std::sin(p->camera.yaw);
-    const float cp = p->walking ? 1 : std::cos(p->camera.pitch),
-                sp = p->walking ? 0 : std::sin(p->camera.pitch);
-    float speed = p->walking ? 4.5f : p->speed;
-    if (k[SDL_SCANCODE_LSHIFT])
-        speed *= p->walking ? 2.2f : 6.0f;
-    const float want[3] = {(sy * cp * f + cy * r) * speed, (sp * f + (p->walking ? 0 : u)) * speed,
-                           (-cy * cp * f + sy * r) * speed};
-    const float ease = 1 - std::exp(-dt * 9);
-    float *at = p->camera.position;
-    for (int i = 0; i < 3; i++) {
-        p->velocity[i] += (want[i] - p->velocity[i]) * ease;
-        at[i] += p->velocity[i] * dt;
-    }
-    const float floor = surface(w, at[0], at[2]) + 1.75f;
-    if (p->walking)
-        at[1] += (floor - at[1]) * (1 - std::exp(-dt * 14));
-    at[1] = std::clamp(at[1], floor - (p->walking ? .6f : 0.0f), 20000.0f);
-    const float turn = static_cast<float>(k[SDL_SCANCODE_RIGHTBRACKET]) -
-                       static_cast<float>(k[SDL_SCANCODE_LEFTBRACKET]);
-    p->elevation += (p->time_rate + turn * 12) * dt;
-    if (p->elevation > 190)
-        p->elevation = -10;
-    if (p->elevation < -10)
-        p->elevation = 190;
-}
-
 bool show(Swapchain *s, lw::Engine *e, const lw::Camera &camera, bool *stale) {
     VkDevice d = e->device->device;
     VkSemaphore acquired = s->acquired[e->frame % lw::frames_in_flight];
@@ -187,10 +141,11 @@ bool show(Swapchain *s, lw::Engine *e, const lw::Camera &camera, bool *stale) {
 }
 
 int loop(SDL_Window *window, VkSurfaceKHR surface, lw::Device *d, lw::Engine *e, Swapchain *s,
-         Player *p, const lw::World *w, lw::Watchdog *dog, uint32_t quit_after) {
+         lw::GameHost *game, lw::Watchdog *dog, uint32_t quit_after) {
     uint64_t before = lw::os_now_ns(), titled = before;
     uint32_t shown = 0, frames = 0;
     bool stale = false, full = false;
+    LwInput input{};
     while (lw::watchdog_stop(dog) == lw::Stop::none) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
@@ -201,34 +156,30 @@ int loop(SDL_Window *window, VkSurfaceKHR surface, lw::Device *d, lw::Engine *e,
             if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
                 SDL_SetWindowRelativeMouseMode(window, true);
             if (ev.type == SDL_EVENT_MOUSE_WHEEL)
-                p->speed = std::clamp(p->speed * std::pow(1.2f, ev.wheel.y), 2.0f, 800.0f);
+                input.wheel += ev.wheel.y;
             if (ev.type == SDL_EVENT_MOUSE_MOTION && SDL_GetWindowRelativeMouseMode(window)) {
-                p->camera.yaw += ev.motion.xrel * .0022f;
-                p->camera.pitch =
-                    std::clamp(p->camera.pitch - ev.motion.yrel * .0022f, -1.55f, 1.55f);
+                input.look[0] += ev.motion.xrel;
+                input.look[1] += ev.motion.yrel;
             }
             if (ev.type != SDL_EVENT_KEY_DOWN || ev.key.repeat)
                 continue;
-            switch (ev.key.scancode) {
-            case SDL_SCANCODE_ESCAPE:
-                if (!SDL_GetWindowRelativeMouseMode(window))
-                    return 0;
+            // The engine keeps three keys for itself. All others belong to the game.
+            if (ev.key.scancode == SDL_SCANCODE_ESCAPE)
                 SDL_SetWindowRelativeMouseMode(window, false);
-                break;
-            case SDL_SCANCODE_G:
-                p->walking = !p->walking;
-                break;
-            case SDL_SCANCODE_T:
-                p->time_rate = p->time_rate > 0 ? 0 : 1.5f;
-                break;
-            case SDL_SCANCODE_F11:
+            else if (ev.key.scancode == SDL_SCANCODE_Q && (ev.key.mod & SDL_KMOD_CTRL))
+                return 0;
+            else if (ev.key.scancode == SDL_SCANCODE_F11) {
                 full = !full;
                 SDL_SetWindowFullscreen(window, full);
-                break;
-            default:
-                break;
-            }
+            } else if (ev.key.scancode < 256)
+                input.pressed[ev.key.scancode >> 5] |= 1u << (ev.key.scancode & 31);
         }
+        int key_count = 0;
+        const bool *keys = SDL_GetKeyboardState(&key_count);
+        std::memset(input.held, 0, sizeof input.held);
+        for (int k = 0; k < key_count && k < 256; k++)
+            if (keys[k])
+                input.held[k >> 5] |= 1u << (k & 31);
         const uint64_t now = lw::os_now_ns();
         const float dt = std::min(static_cast<float>(now - before) * 1e-9f, .1f);
         before = now;
@@ -243,20 +194,32 @@ int loop(SDL_Window *window, VkSurfaceKHR surface, lw::Device *d, lw::Engine *e,
                 return 1;
             stale = false;
         }
-        move(p, w, dt);
+        const uint32_t ticks = lw::host_advance(game, static_cast<double>(dt));
+        for (uint32_t t = 0; t < ticks; t++) {
+            lw::host_tick(game, &input, 1);
+            // Movement and presses happen once, however many ticks this frame needs.
+            std::memset(input.pressed, 0, sizeof input.pressed);
+            input.look[0] = input.look[1] = input.wheel = 0;
+        }
+        LwView view;
+        lw::host_view(game, 0, &view);
+        lw::Camera camera;
+        std::copy(view.position, view.position + 3, camera.position);
+        camera.yaw = view.yaw;
+        camera.pitch = view.pitch;
         e->seconds += dt;
-        e->sun_elevation = p->elevation * 0.01745329252f;
-        e->sun_azimuth = p->azimuth * 0.01745329252f;
-        if (!show(s, e, p->camera, &stale))
+        e->sun_elevation = view.sun_elevation;
+        e->sun_azimuth = view.sun_azimuth;
+        if (!show(s, e, camera, &stale))
             return 1;
         shown++;
         if (quit_after && ++frames >= quit_after)
             return 0;
         if (now - titled > 500'000'000u) {
             char title[256];
-            std::snprintf(title, sizeof title, "Lightwind | %.0f fps | GPU %.1f ms | %s | %s",
+            std::snprintf(title, sizeof title, "%s | %.0f fps | GPU %.1f ms | %s", game->game->name,
                           static_cast<double>(shown) * 1e9 / static_cast<double>(now - titled),
-                          e->gpu_frame_ms, p->walking ? "walking" : "flying", d->name);
+                          e->gpu_frame_ms, view.label);
             SDL_SetWindowTitle(window, title);
             titled = now;
             shown = 0;
@@ -269,17 +232,28 @@ int loop(SDL_Window *window, VkSurfaceKHR surface, lw::Device *d, lw::Engine *e,
 } // namespace
 
 int main(int argc, char **argv) {
-    const char *gpu = nullptr, *cache = "build";
-    uint32_t seed = 1, quit_after = 0;
+    const char *gpu = nullptr, *cache = "build", *directory = nullptr, *library = nullptr;
+    uint32_t quit_after = 0;
     for (int i = 1; i + 1 < argc; i += 2) {
-        if (!std::strcmp(argv[i], "--gpu"))
-            gpu = argv[i + 1];
-        if (!std::strcmp(argv[i], "--cache"))
-            cache = argv[i + 1];
-        if (!std::strcmp(argv[i], "--seed"))
-            seed = static_cast<uint32_t>(std::strtoul(argv[i + 1], nullptr, 10));
-        if (!std::strcmp(argv[i], "--frames"))
-            quit_after = static_cast<uint32_t>(std::strtoul(argv[i + 1], nullptr, 10));
+        const char *k = argv[i], *v = argv[i + 1];
+        if (!std::strcmp(k, "--game"))
+            directory = v;
+        if (!std::strcmp(k, "--library"))
+            library = v;
+        if (!std::strcmp(k, "--gpu"))
+            gpu = v;
+        if (!std::strcmp(k, "--cache"))
+            cache = v;
+        if (!std::strcmp(k, "--frames"))
+            quit_after = static_cast<uint32_t>(std::strtoul(v, nullptr, 10));
+    }
+    lw::Scene scene;
+    char path[1024];
+    std::snprintf(path, sizeof path, "%s/main.scene", directory ? directory : "");
+    if (!directory || !library || !lw::scene_load(&scene, path)) {
+        std::fprintf(stderr, "usage: lightwind-view --game DIR --library FILE [--gpu NAME] "
+                             "[--cache DIR] [--frames N]\n");
+        return 2;
     }
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         std::fprintf(stderr, "view: %s\n", SDL_GetError());
@@ -307,24 +281,23 @@ int main(int argc, char **argv) {
     VkSurfaceKHR surface = VK_NULL_HANDLE;
     Swapchain s;
     lw::Arena a;
-    lw::World w;
+    lw::Content *content = nullptr;
+    lw::GameHost game;
     lw::Engine e;
     int code = 1;
-    if (lw::arena_create(&a, &ram, "view", size_t{4} << 30) &&
-        lw::world_open(&w, &a, seed, cache) &&
+    if (lw::arena_create(&a, &ram, "view", size_t{4} << 30))
+        content = static_cast<lw::Content *>(lw::arena_push(&a, sizeof(lw::Content), 16));
+    if (content && lw::content_load(content, &a, directory, scene.seed, cache) &&
+        lw::host_open(&game, &a, library, &content->world) &&
         SDL_Vulkan_CreateSurface(window, d.instance, nullptr, &surface) &&
         swapchain_create(&s, d, surface, window) &&
-        lw::engine_create(&e, &d, &w, l.vram, s.width, s.height, lw::all_plugins,
+        lw::engine_create(&e, &d, content, l.vram, s.width, s.height, lw::all_plugins,
                           lw::plugin_total)) {
-        Player p;
-        std::copy(w.spawn, w.spawn + 3, p.camera.position);
-        p.camera.yaw = w.spawn_yaw;
         std::printf(
-            "click to look around | WASD move | Space, Ctrl up, down | Shift faster | wheel speed\n"
-            "G walk or fly | [ ] move the sun | T let time pass | F11 fullscreen | Esc release, "
-            "quit\n");
-        code = loop(window, surface, &d, &e, &s, &p, &w, dog, quit_after);
+            "click to look around | Esc releases the mouse | F11 fullscreen | Ctrl+Q quits\n");
+        code = loop(window, surface, &d, &e, &s, &game, dog, quit_after);
     }
+    lw::host_close(&game);
     if (d.device)
         vkDeviceWaitIdle(d.device);
     lw::engine_destroy(&e);
