@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 unset DISPLAY WAYLAND_DISPLAY # everything here must work headless
 export ASAN_OPTIONS=protect_shadow_gap=0:detect_leaks=0 # both needed by GPU drivers
 # One build job per 700 MB of free memory, so a busy machine is not pushed over.
-jobs() {
+room() {
     local free n
     free=$(awk '/MemAvailable/ {print int($2 / 700000)}' /proc/meminfo)
     n=$(nproc)
@@ -24,8 +24,9 @@ fail() {
 step() {
     local name=$1
     shift
+    local began=$SECONDS
     nice timeout 300 "$@" >"$log" 2>&1 || fail "$name"
-    echo "ok    $name"
+    echo "ok    $name ($((SECONDS - began)) s)"
 }
 
 # caught NAME EVIDENCE COMMAND...: the command must fail, for the expected reason.
@@ -96,8 +97,9 @@ configure dev -DCMAKE_BUILD_TYPE=Debug
 configure asan -DCMAKE_BUILD_TYPE=Debug -DLW_SANITIZE=address,undefined
 configure tsan -DCMAKE_BUILD_TYPE=Debug -DLW_SANITIZE=thread
 configure release -DCMAKE_BUILD_TYPE=Release -DLW_LTO=ON
-for b in dev asan tsan release; do step "build $b" cmake --build "build/$b" -j "$(jobs)"; done
+for b in dev asan tsan release; do step "build $b" cmake --build "build/$b" -j "$(room)"; done
 
+for b in dev asan tsan release; do step "jobs test $b" "build/$b/test_jobs"; done
 for b in dev asan tsan release; do step "core test $b" "build/$b/test_core"; done
 for b in dev asan release; do step "gpu test $b" "build/$b/test_gpu"; done
 
@@ -109,7 +111,7 @@ windows() {
     ln -sfn /usr/include/vk_video "$out/include/vk_video"
     local cxx=(x86_64-w64-mingw32-g++ -std=c++20 -Wall -Wextra -Werror -fno-exceptions -fno-rtti
         -Iengine -isystem "$out/include")
-    for f in handle memory platform_windows safety; do
+    for f in handle jobs memory platform_windows safety; do
         "${cxx[@]}" -c "engine/core/$f.cpp" -o "$out/$f.o" || return 1
     done
     ln -sfn /usr/include/SDL3 "$out/include/SDL3"
@@ -132,7 +134,7 @@ fi
 
 # Worlds are generated once, by the fast build, and cached in build/.
 step "engine test" build/release/test_engine
-for b in dev asan release; do step "objects test $b" "build/$b/test_objects"; done
+for b in dev asan tsan release; do step "objects test $b" "build/$b/test_objects"; done
 step "world test" build/release/test_world
 mkdir -p build/run
 cat >build/run/lw <<'SH'
@@ -154,6 +156,13 @@ step "render" build/run/lw release --frames 20 --capture 18 --size 640x360 --out
 step "same frame 100 km away" bash -c 'cp build/run/flight-00018.png build/run/near.png &&
     build/run/lw release --frames 20 --capture 18 --size 640x360 --out build/run --world-at 1600,-1600 &&
     cmp build/run/near.png build/run/flight-00018.png'
+# The number of threads must not show in anything.
+for threads in 1 2 3; do
+    step "same frame, $threads threads" bash -c "cp build/run/flight-00018.png build/run/many.png &&
+        build/run/lw release --frames 20 --capture 18 --size 640x360 --out build/run --threads $threads &&
+        cmp build/run/many.png build/run/flight-00018.png"
+    step "replay, $threads threads" build/release/lightwind replay --game games/first_light --library build/release/games/first_light.so --frames 200 --threads $threads
+done
 step "replay far away" build/release/lightwind replay --game games/first_light --library build/release/games/first_light.so --frames 300 --world-at 1600,-1600
 step "render" build/run/lw release --frames 20 --capture 18 --size 640x360 --out build/run
 step "same frame again" bash -c 'cp build/run/flight-00018.png build/run/first.png &&
@@ -179,23 +188,45 @@ caught "validation error" "VUID-VkBufferCreateInfo-size-00912" build/dev/planted
 caught "compiler warning" "unused-variable" cmake --build build/dev --target planted_warning
 
 # Break the core on purpose, one line at a time: test_core must notice each.
-mutant() {
-    local file=$1 edit=$2 dir=build/mutant test=test_core
-    local extra=
+# Several run at once, each in a directory of its own. mutants_done reports them.
+mutant_count=0
+mutant_run() {
+    local dir=$1 file=$2 edit=$3 test=test_core extra=
     if [[ $file == objects/* ]]; then
         test=test_objects
         extra="$dir/engine/objects/objects.cpp $dir/engine/world/world.cpp"
     fi
-    rm -rf "$dir"
+    [[ $file == core/jobs* ]] && test=test_jobs
     mkdir -p "$dir"
     cp -r engine tests "$dir"
     sed -i "$edit" "$dir/engine/$file"
-    ! cmp -s "engine/$file" "$dir/engine/$file" || fail "mutant did not change $file: $edit"
-    clang++ -std=c++20 -g -O1 -I"$dir/engine" "$dir"/engine/core/{handle,memory,platform_linux,safety}.cpp $extra "$dir/tests/$test.cpp" \
-        -o "$dir/test" -ldl -pthread >"$log" 2>&1 || fail "mutant does not compile: $edit"
-    if timeout 60 "$dir/test" >"$log" 2>&1; then fail "mutant survived: $file: $edit"; fi
-    echo "ok    killed mutant $file: $edit"
+    if cmp -s "engine/$file" "$dir/engine/$file"; then
+        echo "FAIL  mutant did not change $file: $edit" >"$dir/result"
+    elif ! nice clang++ -std=c++20 -g -O1 -I"$dir/engine" "$dir"/engine/core/{handle,jobs,memory,platform_linux,safety}.cpp \
+        $extra "$dir/tests/$test.cpp" -o "$dir/test" -ldl -pthread >"$dir/log" 2>&1; then
+        echo "FAIL  mutant does not compile: $edit" >"$dir/result"
+    elif nice timeout 30 "$dir/test" >"$dir/log" 2>&1; then
+        echo "FAIL  mutant survived: $file: $edit" >"$dir/result"
+    else
+        echo "ok    killed mutant $file: $edit" >"$dir/result"
+    fi
 }
+mutants_at_once=$(($(room) < 4 ? $(room) : 4))
+mutant() {
+    while (($(jobs -rp | wc -l) >= mutants_at_once)); do wait -n || true; done
+    mutant_run "build/mutants/$mutant_count" "$1" "$2" 2>/dev/null &
+    mutant_count=$((mutant_count + 1))
+}
+mutants_done() {
+    local i
+    wait
+    for ((i = 0; i < mutant_count; i++)); do cat "build/mutants/$i/result"; done
+    for ((i = 0; i < mutant_count; i++)); do
+        grep -q '^ok' "build/mutants/$i/result" || fail "a mutant was not killed"
+    done
+}
+rm -rf build/mutants
+mkdir -p build/mutants
 mutant core/memory.cpp 's/bytes > b->limit - used/false/'
 mutant core/memory.cpp 's/bytes > a->reserved - start/false/'
 mutant core/memory.cpp 's/& ~(align - 1)/\& ~size_t{7}/'
@@ -217,4 +248,14 @@ mutant objects/objects.cpp 's/std::sort(ids/(void)(ids/'
 mutant objects/objects.cpp 's/    unlink_here(o, i);/;/'
 mutant objects/objects.cpp 's/x - o->world->centre.cell\[0\], z/x, z/'
 mutant objects/objects.cpp 's/o->blocks\[b\].alive \&= ~.*/;/'
+mutant core/jobs.cpp 's/< j->background_limit)/< 1000)/'
+mutant core/jobs.cpp 's/j->signal.notify_one();/;/'
+mutant core/jobs.cpp 's/return false; \/\/ full/break;/'
+mutant core/jobs.cpp 's/q->head.compare_exchange_weak(at, at + 1, std::memory_order_relaxed)/(q->head.store(at + 1), true)/'
+mutant core/jobs.cpp 's/while (!jobs_done(\*group)) {/while (false) {/'
+mutant core/jobs.h 's/const uint32_t pieces = .*/const uint32_t pieces = 1000000;/; s/if (begin >= s->count)/if (begin > s->count)/'
+mutant core/jobs.h 's/s->count : begin + s->grain/s->count : begin + s->grain + 1/'
+mutant objects/objects.cpp 's/if (!find_cell(o, p.x, p.z)) {/if (true) {/'
+mutant objects/objects.cpp 's/jobs_wait(o->jobs, \&o->pending\[i\].group);/;/'
+mutants_done
 echo "PASS$skipped"

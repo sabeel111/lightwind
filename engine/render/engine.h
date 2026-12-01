@@ -1,5 +1,6 @@
 #pragma once
 #include "content/scene.h"
+#include "core/jobs.h"
 #include "core/safety.h"
 #include "gpu/memory.h"
 
@@ -74,6 +75,7 @@ struct Engine {
     Device *device = nullptr;
     Gpu gpu;
     const Content *content = nullptr; // for plugins
+    Jobs *jobs = nullptr;             // for plugins; may be null
     uint32_t width = 0, height = 0;
 
     VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;

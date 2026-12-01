@@ -74,8 +74,7 @@ Eight times the density: 0.45 ms GPU median and 1.03 p99, within budget.
 
 ## Known faults
 
-- Loading takes up to 1 ms a frame on the main thread, so objects appear late when moving
-  fast. At eight times the density the Radeon run had a CPU spike of 40 ms; its cause is unknown.
+- Loading took up to 1 ms a frame on the main thread; now [jobs](plan-jobs-physics.md) do it. The Radeon's CPU spike of 40 ms was explained later: see [jobs](plan-jobs-physics.md).
 - At most 65,536 changed objects, kept for ever. At most 131,072 drawn of each mesh.
 - Objects cast no shadows, do not collide, and fall nowhere: that is for physics.
 - Carried objects can pass through each other. Two players can hold the same object.

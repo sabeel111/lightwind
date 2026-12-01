@@ -36,6 +36,7 @@ Start here and follow only what the task needs.
 
 **Systems**
 - [Core](systems/core.md): arenas, handles, safety limits, platform layer
+- [Jobs](systems/jobs.md): one pool for every core
 - [Gate](systems/gate.md): what `./check` proves, and its gaps
 - [Positions and objects](systems/objects.md)
 - [Games](systems/games.md): what a game is, and the interface to it

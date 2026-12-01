@@ -70,6 +70,40 @@ void positions() {
           }));
 }
 
+float work(uint32_t i) {
+    float v = static_cast<float>(i);
+    for (int k = 0; k < 100; k++)
+        v = std::sqrt(v * 1.01f + 3);
+    return v;
+}
+
+void threads(lw::Jobs *j, lw::Arena *a) {
+    print("jobs_workers", j->worker_count);
+    print("jobs_for_empty_us", best(1000, [&] {
+                                   for (int i = 0; i < 1000; i++)
+                                       lw::jobs_for(j, 64, 1, [](uint32_t, uint32_t) {});
+                               }) / 1000);
+    print("jobs_add_wait_us",
+          best(1000, [&] {
+              for (int i = 0; i < 1000; i++) {
+                  lw::JobGroup g;
+                  lw::jobs_add(j, lw::JobKind::frame, [](void *, uint32_t) {}, nullptr, 0, &g);
+                  lw::jobs_wait(j, &g);
+              }
+          }) / 1000);
+    constexpr uint32_t n = 200000;
+    auto *out = static_cast<float *>(lw::arena_push(a, n * 4, 64));
+    const auto body = [&](uint32_t x, uint32_t y) {
+        for (uint32_t i = x; i < y; i++)
+            out[i] = work(i);
+    };
+    const double alone = best(n, [&] { body(0, n); });
+    print("jobs_speedup", alone / best(n, [&] { lw::jobs_for(j, n, 256, body); }));
+    // A piece of work as small as one frame's culling.
+    const double small = best(1000, [&] { body(0, 1000); });
+    print("jobs_speedup_small", small / best(1000, [&] { lw::jobs_for(j, 1000, 32, body); }));
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -78,11 +112,13 @@ int main(int argc, char **argv) {
     ram.limit = uint64_t{1200} << 20;
     lw::Arena a;
     lw::arena_create(&a, &ram, "bench", size_t{2} << 30);
+    static lw::Jobs jobs;
     auto *c = static_cast<lw::Content *>(lw::arena_push(&a, sizeof(lw::Content), 16));
-    if (!lw::content_load(c, &a, game, 1, "build"))
+    if (!lw::jobs_create(&jobs, &a, 0) || !lw::content_load(c, &a, game, 1, "build", &jobs))
         return 1;
     std::printf("{\n");
     positions();
+    threads(&jobs, &a);
     lw::Objects &o = c->objects;
     constexpr int32_t side = 40;
     // Loading: cells, objects and bytes.
@@ -143,5 +179,7 @@ int main(int argc, char **argv) {
               sink = sum;
           }));
     std::printf("  \"loose_record_bytes\": %zu\n}\n", sizeof(lw::Loose));
+    lw::objects_destroy(&o);
+    lw::jobs_destroy(&jobs);
     return 0;
 }

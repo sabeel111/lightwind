@@ -17,7 +17,7 @@ constexpr uint32_t meshes = 8, region = 131072;
 constexpr uint32_t upload_blocks = 1024; // each frame
 constexpr uint32_t loose_blocks = 256;   // touched objects near the camera, packed into blocks
 constexpr int32_t view_cells = 20;       // 1280 m
-constexpr uint64_t load_ns = 1'000'000;  // of each frame, spent on loading cells
+constexpr uint32_t collect_cells = 32;   // each frame: copying them in is what it costs here
 
 struct Tables {
     VkDeviceAddress blocks, kinds, visible, instances, commands, vertices;
@@ -296,10 +296,26 @@ void update(Engine *e, void *state, FrameContext *f) {
     d->visible_count = 0;
     if (!o.kinds->count)
         return;
-    // The first frame waits for everything, so that runs are repeatable.
-    const uint64_t start = os_now_ns();
     const View view = view_of(f->data);
     const float lowest = e->content->world.low, highest = lowest + e->content->world.range;
+    const bool patient = f->frame == 0 || e->wait_for_loading;
+    objects_collect(&o, collect_cells);
+    if (patient) { // so that captures are repeatable
+        int32_t missing[(view_cells * 2 + 1) * (view_cells * 2 + 1)][2];
+        uint32_t n = 0;
+        for (uint32_t i = 0; i < d->order_count; i++) {
+            const int32_t x = eye.cell[0] + d->order[i][0], z = eye.cell[2] + d->order[i][1];
+            if (!objects_cell_loaded(&o, x, z) &&
+                on_screen(view, static_cast<float>(d->order[i][0]) * cell_size,
+                          static_cast<float>(d->order[i][1]) * cell_size, lowest, highest,
+                          o.widest)) {
+                missing[n][0] = x;
+                missing[n++][1] = z;
+            }
+        }
+        objects_load_all(&o, missing, n);
+    }
+    bool room = true;
     for (uint32_t i = 0; i < d->order_count; i++) {
         const int32_t x = eye.cell[0] + d->order[i][0], z = eye.cell[2] + d->order[i][1];
         const float fx = static_cast<float>(d->order[i][0]) * cell_size,
@@ -309,9 +325,10 @@ void update(Engine *e, void *state, FrameContext *f) {
         const bool close = std::abs(d->order[i][0]) < 4 && std::abs(d->order[i][1]) < 4;
         if (!seen && !close)
             continue;
-        const bool patient = f->frame == 0 || e->wait_for_loading;
-        if (!patient && !objects_cell_loaded(&o, x, z) && os_now_ns() - start > load_ns)
+        if (!patient && !objects_cell_loaded(&o, x, z)) {
+            room = room && objects_request(&o, x, z); // nearest first
             continue;
+        }
         for (uint32_t b = objects_cell(&o, x, z); b != no_block; b = o.blocks[b].next) {
             const Block &k = o.blocks[b];
             if (!on_screen(view, fx, fz, k.low, k.high, o.widest))

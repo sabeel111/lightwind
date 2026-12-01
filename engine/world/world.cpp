@@ -1,11 +1,20 @@
 #include "world/world.h"
-#include "core/parallel.h"
+#include "core/jobs.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 
 namespace lw {
 namespace {
+
+// Calls f for each row.
+template <typename F> void rows(Jobs *j, uint32_t count, F f) {
+    jobs_for(j, count, 16, [&f](uint32_t a, uint32_t b) {
+        for (uint32_t i = a; i < b; i++)
+            f(i);
+    });
+}
 
 constexpr uint32_t file_version = 3;
 constexpr float no_water = -1e9f;
@@ -76,8 +85,8 @@ bool grid_push(Grid *g, Arena *a, uint32_t n, float size) {
 }
 
 // How fast the land rises, 0 in the sea; and how steep it can stand.
-void grid_shape(Grid *g, const Recipe &r, uint32_t seed) {
-    parallel_for(g->n, [=, &r](uint32_t y) {
+void grid_shape(Jobs *jobs, Grid *g, const Recipe &r, uint32_t seed) {
+    rows(jobs, g->n, [=, &r](uint32_t y) {
         for (uint32_t x = 0; x < g->n; x++) {
             const float u = (static_cast<float>(x) + .5f) / static_cast<float>(g->n) * 2 - 1;
             const float v = (static_cast<float>(y) + .5f) / static_cast<float>(g->n) * 2 - 1;
@@ -188,9 +197,9 @@ float drop_length(const Grid *g, uint32_t i) {
 }
 
 // Soil creep: rounds ridges and slopes, and leaves the river beds alone.
-void grid_creep(Grid *g, float creep) {
+void grid_creep(Jobs *jobs, Grid *g, float creep) {
     const uint32_t n = g->n;
-    parallel_for(n, [=](uint32_t y) {
+    rows(jobs, n, [=](uint32_t y) {
         for (uint32_t x = 0; x < n; x++) {
             const uint32_t i = y * n + x;
             g->filled[i] = g->height[i];
@@ -206,7 +215,7 @@ void grid_creep(Grid *g, float creep) {
 }
 
 // Implicit stream-power erosion (Braun and Willett): stable for any step.
-void grid_erode(Grid *g, const Recipe &recipe, int steps) {
+void grid_erode(Jobs *jobs, Grid *g, const Recipe &recipe, int steps) {
     constexpr float k = 0.5f;
     const float rise = recipe.rise * k, floor = recipe.sea > 0 ? -60.0f : 0.0f;
     for (int s = 0; s < steps; s++) {
@@ -222,7 +231,7 @@ void grid_erode(Grid *g, const Recipe &recipe, int steps) {
             const float h = (g->height[i] + rise * g->uplift[i] + f * base) / (1 + f);
             g->height[i] = std::clamp(h, base + 1e-3f, base + g->talus[i] * d);
         }
-        grid_creep(g, recipe.creep);
+        grid_creep(jobs, g, recipe.creep);
     }
 }
 
@@ -246,9 +255,9 @@ float sample(const float *v, uint32_t n, float x, float y) {
     return cubic(row[0], row[1], row[2], row[3], y - static_cast<float>(iy));
 }
 
-void grid_refine(Grid *to, const Grid *from, uint32_t seed) {
+void grid_refine(Jobs *jobs, Grid *to, const Grid *from, uint32_t seed) {
     const float scale = static_cast<float>(from->n) / static_cast<float>(to->n);
-    parallel_for(to->n, [=](uint32_t y) {
+    rows(jobs, to->n, [=](uint32_t y) {
         for (uint32_t x = 0; x < to->n; x++) {
             const float fx = static_cast<float>(x) + .5f, fy = static_cast<float>(y) + .5f;
             to->height[y * to->n + x] = sample(from->height, from->n, fx * scale, fy * scale) +
@@ -312,8 +321,8 @@ bool push_fields(World *w, Arena *a) {
 }
 
 // How much of the sky a coarse cell sees, from its horizon in eight directions.
-void sky_visibility(const Grid *g, float *out) {
-    parallel_for(g->n, [=](uint32_t y) {
+void sky_visibility(Jobs *jobs, const Grid *g, float *out) {
+    rows(jobs, g->n, [=](uint32_t y) {
         static constexpr int dir[8][2] = {{1, 0},  {1, 1},   {0, 1},  {-1, 1},
                                           {-1, 0}, {-1, -1}, {0, -1}, {1, -1}};
         for (uint32_t x = 0; x < g->n; x++) {
@@ -449,7 +458,8 @@ uint64_t world_key(const Recipe &r, uint32_t seed) {
     return key;
 }
 
-bool world_generate(World *w, Arena *a, const Recipe &r, uint32_t seed, Drainage *drainage) {
+bool world_generate(World *w, Arena *a, const Recipe &r, uint32_t seed, Drainage *drainage,
+                    Jobs *jobs) {
     describe(w, r);
     if (!push_fields(w, a))
         return false;
@@ -458,7 +468,7 @@ bool world_generate(World *w, Arena *a, const Recipe &r, uint32_t seed, Drainage
     for (int level = 0; level < 3; level++) {
         if (!grid_push(&g[level], a, coarse_texels >> (2 - level), r.size))
             return false;
-        grid_shape(&g[level], r, seed);
+        grid_shape(jobs, &g[level], r, seed);
         if (level == 0)
             for (uint32_t i = 0; i < g[0].n * g[0].n; i++)
                 g[0].height[i] = g[0].uplift[i] > 0
@@ -466,8 +476,8 @@ bool world_generate(World *w, Arena *a, const Recipe &r, uint32_t seed, Drainage
                                                     static_cast<float>(i / g[0].n) * .05f, seed, 4)
                                      : (r.sea > 0 ? -60.0f : 0.0f);
         else
-            grid_refine(&g[level], &g[level - 1], seed + 200);
-        grid_erode(&g[level], r, static_cast<int>(r.steps[level]));
+            grid_refine(jobs, &g[level], &g[level - 1], seed + 200);
+        grid_erode(jobs, &g[level], r, static_cast<int>(r.steps[level]));
     }
     Grid &c = g[2];
     grid_drain(&c);
@@ -481,7 +491,7 @@ bool world_generate(World *w, Arena *a, const Recipe &r, uint32_t seed, Drainage
     auto *donor = static_cast<uint32_t *>(arena_push(a, coarse * 4, 16));
     if (!f.height || !f.water || !f.bank || !px || !py || !open || !logarea || !donor)
         return false;
-    parallel_for(world_texels, [&](uint32_t y) {
+    rows(jobs, world_texels, [&](uint32_t y) {
         constexpr float s = static_cast<float>(coarse_texels) / world_texels;
         for (uint32_t x = 0; x < world_texels; x++) {
             const float fx = static_cast<float>(x) + .5f, fy = static_cast<float>(y) + .5f;
@@ -505,10 +515,10 @@ bool world_generate(World *w, Arena *a, const Recipe &r, uint32_t seed, Drainage
         carve(&f, r.size, r.river[3], px[i], py[i], std::max(c.height[i] - 1, 0.0f), px[to], py[to],
               std::max(c.height[to] - 1, 0.0f), half);
     }
-    sky_visibility(&c, open);
+    sky_visibility(jobs, &c, open);
     for (size_t i = 0; i < coarse; i++)
         logarea[i] = std::log2(c.area[i]);
-    parallel_for(world_texels, [&](uint32_t y) {
+    rows(jobs, world_texels, [&](uint32_t y) {
         constexpr float s = static_cast<float>(coarse_texels) / world_texels;
         for (uint32_t x = 0; x < world_texels; x++) {
             const size_t i = size_t{y} * world_texels + x;
@@ -533,7 +543,7 @@ bool world_generate(World *w, Arena *a, const Recipe &r, uint32_t seed, Drainage
             m[3] = pack_unit(wet);
         }
     });
-    parallel_for(world_texels, [&](uint32_t y) {
+    rows(jobs, world_texels, [&](uint32_t y) {
         constexpr uint32_t m = world_texels - 1;
         for (uint32_t x = 0; x < world_texels; x++) {
             auto at = [&](uint32_t cx, uint32_t cy) {

@@ -1,4 +1,5 @@
 #pragma once
+#include "core/jobs.h"
 #include "core/memory.h"
 #include "core/position.h"
 #include "world/recipe.h"
@@ -27,7 +28,8 @@ struct Drainage {
 };
 
 // Deterministic for a recipe and seed. `drainage` may be null.
-bool world_generate(World *w, Arena *a, const Recipe &r, uint32_t seed, Drainage *drainage);
+bool world_generate(World *w, Arena *a, const Recipe &r, uint32_t seed, Drainage *drainage,
+                    Jobs *jobs = nullptr);
 
 // The cache holds exactly what generation would produce.
 uint64_t world_key(const Recipe &r, uint32_t seed);

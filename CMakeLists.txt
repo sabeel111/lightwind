@@ -28,7 +28,7 @@ else()
     set(LW_PLATFORM linux)
 endif()
 find_package(Threads REQUIRED)
-add_library(lw_core STATIC engine/core/handle.cpp engine/core/memory.cpp engine/core/platform_${LW_PLATFORM}.cpp
+add_library(lw_core STATIC engine/core/handle.cpp engine/core/jobs.cpp engine/core/memory.cpp engine/core/platform_${LW_PLATFORM}.cpp
     engine/core/safety.cpp)
 target_include_directories(lw_core PUBLIC engine)
 target_link_libraries(lw_core PUBLIC lw_flags Threads::Threads ${CMAKE_DL_LIBS})
@@ -107,6 +107,9 @@ endforeach()
 
 add_executable(test_core tests/test_core.cpp)
 target_link_libraries(test_core PRIVATE lw_core)
+
+add_executable(test_jobs tests/test_jobs.cpp)
+target_link_libraries(test_jobs PRIVATE lw_core)
 
 add_executable(test_gpu tests/test_gpu.cpp)
 target_link_libraries(test_gpu PRIVATE lw_gpu)

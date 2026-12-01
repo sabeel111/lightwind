@@ -1,6 +1,7 @@
 #include "objects/objects.h"
 #include <algorithm>
 #include <cstring>
+#include <new>
 
 namespace lw {
 namespace {
@@ -135,14 +136,9 @@ bool in_world(const World *w, int32_t x, int32_t z) {
     return fx >= -half && fz >= -half && fx < half && fz < half;
 }
 
-uint32_t load(Objects *o, int32_t x, int32_t z) {
-    const uint32_t index = take_cell(o);
-    if (index == none)
-        return no_block;
-    Cell &c = o->cells[index];
-    // Not in use until it is complete: making room must not unload it.
-    c = {x, z, no_block, none, false, true};
-    uint32_t count = 0, last = no_block;
+// Everything that grows in a cell. Runs on any thread. Returns how many blocks it filled.
+uint32_t generate(const Objects *o, int32_t x, int32_t z, Block *out) {
+    uint32_t count = 0;
     for (uint32_t k = 0; k < o->kinds->count && in_world(o->world, x, z); k++) {
         const Kind &kind = o->kinds->kinds[k];
         // Cells are generated the same wherever the world sits.
@@ -155,22 +151,16 @@ uint32_t load(Objects *o, int32_t x, int32_t z) {
             if (!settle(o, kind, k, x, z, &r, &p))
                 continue;
             const uint32_t i = count % block_objects;
+            Block &b = out[count / block_objects];
             if (i == 0) {
-                const uint32_t b = take_block(o);
-                if (b == no_block)
-                    break;
-                Block &n = o->blocks[b];
-                std::memset(&n, 0, sizeof n);
-                n.cell[0] = x;
-                n.cell[1] = z;
-                n.next = no_block;
-                n.first_slot = count;
-                n.low = 1e9f;
-                n.high = -1e9f;
-                (last == no_block ? c.first : o->blocks[last].next) = b;
-                last = b;
+                std::memset(&b, 0, sizeof b);
+                b.cell[0] = x;
+                b.cell[1] = z;
+                b.next = no_block;
+                b.first_slot = count;
+                b.low = 1e9f;
+                b.high = -1e9f;
             }
-            Block &b = o->blocks[last];
             b.x[i] = p.x;
             b.y[i] = p.y;
             b.z[i] = p.z;
@@ -182,6 +172,24 @@ uint32_t load(Objects *o, int32_t x, int32_t z) {
             b.high = std::max(b.high, p.y + p.radius);
             count++;
         }
+    }
+    return (count + block_objects - 1) / block_objects;
+}
+
+// Puts a generated cell into the cache, and applies what has changed there.
+uint32_t commit(Objects *o, int32_t x, int32_t z, const Block *made, uint32_t count) {
+    const uint32_t index = take_cell(o);
+    if (index == none)
+        return no_block;
+    Cell &c = o->cells[index];
+    // Not in use until it is complete: making room must not unload it.
+    c = {x, z, no_block, none, false, true};
+    uint32_t last = no_block;
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t b = take_block(o);
+        o->blocks[b] = made[i];
+        (last == no_block ? c.first : o->blocks[last].next) = b;
+        last = b;
     }
     uint32_t *bucket = &o->buckets[cell_hash(x, z) & o->bucket_mask];
     c.used = true;
@@ -204,6 +212,15 @@ uint32_t load(Objects *o, int32_t x, int32_t z) {
     for (uint32_t b = c.first; b != no_block; b = o->blocks[b].next)
         o->version[b]++;
     return c.first;
+}
+
+uint32_t load(Objects *o, int32_t x, int32_t z) {
+    return commit(o, x, z, o->scratch, generate(o, x, z, o->scratch));
+}
+
+void generate_job(void *data, uint32_t) {
+    auto *p = static_cast<Pending *>(data);
+    p->count = generate(p->objects, p->x, p->z, p->blocks);
 }
 
 uint32_t home_hash(uint64_t id) {
@@ -335,7 +352,7 @@ void rotation_unpack(uint32_t packed, float q[4]) {
 }
 
 bool objects_create(Objects *o, Arena *a, const World *w, const Kinds *k, uint32_t seed,
-                    uint32_t max_blocks, uint32_t max_loose) {
+                    uint32_t max_blocks, uint32_t max_loose, Jobs *jobs) {
     *o = {};
     if (max_blocks <
         2 * max_slots / block_objects) // room for two full cells, so loading cannot fail
@@ -364,6 +381,22 @@ bool objects_create(Objects *o, Arena *a, const World *w, const Kinds *k, uint32
     if (!o->blocks || !o->free_blocks || !o->version || !o->cells || !o->buckets || !o->loose ||
         !o->home_head || !o->here_head || !o->home_next || !o->here_next)
         return false;
+    o->scratch = static_cast<Block *>(arena_push(a, sizeof(Block) * max_cell_blocks, 64));
+    if (!o->scratch)
+        return false;
+    if (jobs) {
+        o->pending = static_cast<Pending *>(arena_push(a, sizeof(Pending) * max_pending, 64));
+        auto *room =
+            static_cast<Block *>(arena_push(a, sizeof(Block) * max_cell_blocks * max_pending, 64));
+        if (!o->pending || !room)
+            return false;
+        for (uint32_t i = 0; i < max_pending; i++) {
+            Pending *n = new (&o->pending[i]) Pending{};
+            n->objects = o;
+            n->blocks = room + i * max_cell_blocks;
+        }
+        o->jobs = jobs;
+    }
     o->block_count = max_blocks;
     o->cell_count = max_blocks;
     o->bucket_mask = buckets - 1;
@@ -387,6 +420,69 @@ uint32_t objects_cell(Objects *o, int32_t x, int32_t z) {
         return c->first;
     }
     return load(o, x, z);
+}
+
+void objects_destroy(Objects *o) {
+    for (uint32_t i = 0; o->pending && i < max_pending; i++) {
+        jobs_wait(o->jobs, &o->pending[i].group);
+        o->pending[i].used = false;
+    }
+}
+
+bool objects_request(Objects *o, int32_t x, int32_t z) {
+    Pending *room = nullptr;
+    for (uint32_t i = 0; o->pending && i < max_pending; i++) {
+        Pending &p = o->pending[i];
+        if (p.used && p.x == x && p.z == z)
+            return true;
+        if (!p.used && !room)
+            room = &p;
+    }
+    if (!room)
+        return false;
+    room->x = x;
+    room->z = z;
+    room->used = true;
+    jobs_add(o->jobs, JobKind::background, generate_job, room, 0, &room->group);
+    return true;
+}
+
+uint32_t objects_collect(Objects *o, uint32_t most) {
+    uint32_t n = 0;
+    for (uint32_t i = 0; o->pending && i < max_pending && n < most; i++) {
+        Pending &p = o->pending[i];
+        if (!p.used || !jobs_done(p.group))
+            continue;
+        p.used = false;
+        // The simulation may have needed it before it arrived, and loaded it at once.
+        if (!find_cell(o, p.x, p.z)) {
+            commit(o, p.x, p.z, p.blocks, p.count);
+            n++;
+        }
+    }
+    return n;
+}
+
+void objects_load_all(Objects *o, const int32_t (*cells)[2], uint32_t count) {
+    if (!o->pending) {
+        for (uint32_t i = 0; i < count; i++)
+            objects_cell(o, cells[i][0], cells[i][1]);
+        return;
+    }
+    objects_destroy(o); // the room is needed
+    for (uint32_t first = 0; first < count; first += max_pending) {
+        const uint32_t n = std::min(count - first, max_pending);
+        jobs_for(o->jobs, n, 1, [&](uint32_t a, uint32_t b) {
+            for (uint32_t i = a; i < b; i++)
+                o->pending[i].count =
+                    generate(o, cells[first + i][0], cells[first + i][1], o->pending[i].blocks);
+        });
+        // In order, whichever finished first.
+        for (uint32_t i = 0; i < n; i++)
+            if (!find_cell(o, cells[first + i][0], cells[first + i][1]))
+                commit(o, cells[first + i][0], cells[first + i][1], o->pending[i].blocks,
+                       o->pending[i].count);
+    }
 }
 
 bool objects_cell_loaded(const Objects *o, int32_t x, int32_t z) {

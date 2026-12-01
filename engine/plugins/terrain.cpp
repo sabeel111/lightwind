@@ -170,19 +170,14 @@ struct Select {
     Node *out;
     float origin[2]; // x and z of the camera's cell, from the centre
     uint32_t count;
+    float plane[5][4]; // left, right, top, bottom, and behind the eye
 };
 
-bool visible(const FrameData *f, const float lo[3], const float hi[3]) {
-    for (int p = 0; p < 5; p++) {
-        // Left, right, top, bottom, and behind the eye.
-        float plane[4];
-        for (int k = 0; k < 4; k++)
-            plane[k] = p == 4
-                           ? f->view_proj[3][k]
-                           : f->view_proj[3][k] + (p & 1 ? -1.0f : 1.0f) * f->view_proj[p / 2][k];
-        float d = plane[3];
+bool visible(const Select *s, const float lo[3], const float hi[3]) {
+    for (const float *p : s->plane) {
+        float d = p[3];
         for (int k = 0; k < 3; k++)
-            d += plane[k] * (plane[k] > 0 ? hi[k] : lo[k]);
+            d += p[k] * (p[k] > 0 ? hi[k] : lo[k]);
         if (d < 0)
             return false;
     }
@@ -208,7 +203,7 @@ void select(Select *s, float x, float z, float size) {
         lo[k] -= s->origin[k / 2];
         hi[k] -= s->origin[k / 2];
     }
-    if (!visible(s->f, lo, hi))
+    if (!visible(s, lo, hi))
         return;
     float d2 = 0;
     for (int k = 0; k < 3; k++) {
@@ -317,12 +312,17 @@ void update(Engine *e, void *state, FrameContext *f) {
              f->data,
              static_cast<Node *>(t->nodes[f->slot].mapped),
              {f->data->origin[0], f->data->origin[1]},
-             0};
+             0,
+             {}};
     f->data->world[0] = w.size;
     f->data->world[1] = w.low;
     f->data->world[2] = w.range;
     f->data->world[3] = static_cast<float>(world_texels);
     f->data->screen[3] = w.sea ? 1 : 0;
+    for (int p = 0; p < 5; p++)
+        for (int k = 0; k < 4; k++)
+            s.plane[p][k] = f->data->view_proj[3][k] +
+                            (p == 4 ? 0 : (p & 1 ? -1.0f : 1.0f) * f->data->view_proj[p / 2][k]);
     select(&s, -t->span / 2, -t->span / 2, t->span);
     t->count = s.count;
 

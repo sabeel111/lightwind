@@ -66,12 +66,16 @@ int main() {
     lw::arena_destroy(&b);
 
     REQUIRE(lw::arena_create(&b, &ram, "second", size_t{1} << 30));
+    // Once without other threads, and once with three: it must not matter.
+    lw::Jobs jobs;
+    REQUIRE(lw::jobs_create(&jobs, &b, 3));
     lw::World again;
-    REQUIRE(lw::world_generate(&again, &b, recipe, 1, nullptr));
+    REQUIRE(lw::world_generate(&again, &b, recipe, 1, nullptr, &jobs));
     REQUIRE(!std::memcmp(w.height, again.height, cells * 2) &&
             !std::memcmp(w.water, again.water, cells * 2));
     REQUIRE(!std::memcmp(w.normal, again.normal, cells * 4) &&
             !std::memcmp(w.material, again.material, cells * 4));
+    lw::jobs_destroy(&jobs);
     lw::arena_destroy(&a);
     lw::arena_destroy(&b);
     return 0;

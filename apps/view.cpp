@@ -282,13 +282,15 @@ int main(int argc, char **argv) {
     VkSurfaceKHR surface = VK_NULL_HANDLE;
     Swapchain s;
     lw::Arena a;
+    lw::Jobs jobs;
     lw::Content *content = nullptr;
     lw::GameHost game;
     lw::Engine e;
     int code = 1;
-    if (lw::arena_create(&a, &ram, "view", size_t{4} << 30))
+    if (lw::arena_create(&a, &ram, "view", size_t{4} << 30) && lw::jobs_create(&jobs, &a, 0))
         content = static_cast<lw::Content *>(lw::arena_push(&a, sizeof(lw::Content), 16));
-    if (content && lw::content_load(content, &a, directory, scene.seed, cache) &&
+    e.jobs = &jobs;
+    if (content && lw::content_load(content, &a, directory, scene.seed, cache, &jobs) &&
         lw::host_open(&game, &a, library, &content->objects) &&
         SDL_Vulkan_CreateSurface(window, d.instance, nullptr, &surface) &&
         swapchain_create(&s, d, surface, window) &&
@@ -302,6 +304,9 @@ int main(int argc, char **argv) {
     if (d.device)
         vkDeviceWaitIdle(d.device);
     lw::engine_destroy(&e);
+    if (content)
+        lw::objects_destroy(&content->objects);
+    lw::jobs_destroy(&jobs);
     swapchain_destroy(&s, d);
     SDL_Vulkan_DestroySurface(d.instance, surface, nullptr);
     lw::arena_destroy(&a);

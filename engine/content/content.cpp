@@ -219,7 +219,7 @@ bool kinds_load(Kinds *k, const char *path) {
 }
 
 bool content_load(Content *c, Arena *a, const char *game, uint32_t seed, const char *cache,
-                  const int32_t world_at[2]) {
+                  Jobs *jobs, const int32_t world_at[2]) {
     char path[1024], kinds_path[1024];
     std::snprintf(path, sizeof path, "%s/world.txt", game);
     if (!recipe_load(&c->recipe, path))
@@ -236,7 +236,7 @@ bool content_load(Content *c, Arena *a, const char *game, uint32_t seed, const c
         }
         // 48 MB for 2 million objects, and 4 MB for the changes to 65,536 of them.
         constexpr uint32_t blocks = 65536, loose = 65536;
-        if (objects_create(&c->objects, a, &c->world, &c->kinds, seed, blocks, loose))
+        if (objects_create(&c->objects, a, &c->world, &c->kinds, seed, blocks, loose, jobs))
             return true;
         std::fprintf(stderr, "objects: not enough memory under the RAM limit\n");
         return false;
@@ -247,7 +247,7 @@ bool content_load(Content *c, Arena *a, const char *game, uint32_t seed, const c
     if (world_load(&c->world, a, path, c->recipe, seed))
         return finish();
     std::fprintf(stderr, "world: generating, this takes a while the first time\n");
-    if (!world_generate(&c->world, a, c->recipe, seed, nullptr)) {
+    if (!world_generate(&c->world, a, c->recipe, seed, nullptr, jobs)) {
         std::fprintf(stderr, "world: not enough memory under the RAM limit\n");
         return false;
     }

@@ -2,6 +2,8 @@
 
 Newest first. One line per change: `- date | type | what happened, with link`.
 
+- 2026-12-01 | system | [Jobs](systems/jobs.md) done, with an [optimization run](plan-jobs-physics.md); the gate fell from 10 to 3 minutes
+- 2026-12-01 | bug | Explained the 40 ms spike, after a wrong theory: captures wait for every cell
 - 2026-12-01 | docs | Planned [jobs, then physics](plan-jobs-physics.md)
 - 2026-12-01 | system | Foundations done: [positions and objects](systems/objects.md), with an [optimization run](plan-foundations.md)
 - 2026-12-01 | bug | Planted mutants exposed three holes in our tests: absolute positions, ties, and cell borders; all closed

@@ -22,6 +22,7 @@ bool materials_load(Materials *m, const char *path);
 // Reads a game directory. The world comes from the cache when the same recipe and seed
 // were generated before.
 bool content_load(Content *c, Arena *a, const char *game_directory, uint32_t seed,
-                  const char *cache_directory, const int32_t world_at[2] = nullptr); // in cells
+                  const char *cache_directory, Jobs *jobs,
+                  const int32_t world_at[2] = nullptr); // in cells
 
 } // namespace lw

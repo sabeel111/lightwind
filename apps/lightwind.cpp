@@ -19,7 +19,7 @@ struct Options {
     const char *camera = nullptr;
     uint32_t width = 1920, height = 1080, frames = 60;
     uint64_t vram_mib = 0;
-    uint32_t timeout_s = 0;
+    uint32_t timeout_s = 0, threads = 0;
     int32_t world_at[2] = {}; // in cells
     bool validation = false, measure = false;
     uint32_t capture[16] = {};
@@ -145,12 +145,14 @@ int run_engine(const Options &o, const lw::Scene &scene, lw::Device *d, lw::Engi
         std::fprintf(report,
                      "    {\"name\": \"%s\", \"gpu_ms_p99\": %.3f, \"gpu_ms_budget\": %.3f, "
                      "\"gpu_ms_median\": %.3f, \"cpu_ms_median\": %.3f, \"cpu_ms_p99\": %.3f, "
+                     "\"cpu_ms_max\": %.3f, "
                      "\"vram\": %llu, \"vram_budget\": %llu, \"over_budget\": %s}%s\n",
                      p->name, ms, budget, percentile(times->plugin[i], times->count, .5),
                      percentile(times->cpu[i], times->count, .5),
                      percentile(times->cpu[i], times->count, .99),
-                     static_cast<ull>(e->stats[i].vram), static_cast<ull>(p->vram_budget),
-                     bad ? "true" : "false", i + 1 < e->plugin_count ? "," : "");
+                     percentile(times->cpu[i], times->count, 1), static_cast<ull>(e->stats[i].vram),
+                     static_cast<ull>(p->vram_budget), bad ? "true" : "false",
+                     i + 1 < e->plugin_count ? "," : "");
     }
     const lw::Temperatures t = lw::os_temperatures();
     std::fprintf(report, "  ],\n  \"vram\": %llu,\n  \"vram_limit\": %llu,\n  \"ram\": %llu,\n",
@@ -202,11 +204,12 @@ int run(const Options &o) {
     ram.limit = l.ram;
     lw::Watchdog *dog = lw::watchdog_start(l);
     lw::Arena a;
+    lw::Jobs jobs;
     auto *content = static_cast<lw::Content *>(nullptr);
     int code = 1;
-    if (lw::arena_create(&a, &ram, "run", size_t{4} << 30))
+    if (lw::arena_create(&a, &ram, "run", size_t{4} << 30) && lw::jobs_create(&jobs, &a, o.threads))
         content = static_cast<lw::Content *>(lw::arena_push(&a, sizeof(lw::Content), 16));
-    if (content && lw::content_load(content, &a, o.game, scene.seed, o.cache, o.world_at)) {
+    if (content && lw::content_load(content, &a, o.game, scene.seed, o.cache, &jobs, o.world_at)) {
         char path[1024];
         FILE *report = stdout;
         if (o.out) {
@@ -214,15 +217,18 @@ int run(const Options &o) {
             report = std::fopen(path, "w");
         }
         lw::Engine e;
+        e.jobs = &jobs;
         if (!report)
             std::fprintf(stderr, "run: cannot write %s; does the directory exist?\n", path);
         else if (lw::engine_create(&e, &d, content, l.vram, o.width, o.height, lw::all_plugins,
                                    lw::plugin_total))
             code = run_engine(o, scene, &d, &e, &a, &content->world, dog, report);
         lw::engine_destroy(&e);
+        lw::objects_destroy(&content->objects);
         if (report && report != stdout)
             std::fclose(report);
     }
+    lw::jobs_destroy(&jobs);
     lw::arena_destroy(&a);
     lw::watchdog_end(dog);
     return lw::device_destroy(&d) ? code : 1;
@@ -252,12 +258,15 @@ int replay(const Options &o) {
     lw::Budget ram;
     ram.limit = lw::limits_for(lw::os_ram_available(), 0).ram;
     lw::Arena a;
-    lw::arena_create(&a, &ram, "replay", size_t{4} << 30);
+    lw::Jobs jobs;
+    if (!lw::arena_create(&a, &ram, "replay", size_t{4} << 30) ||
+        !lw::jobs_create(&jobs, &a, o.threads))
+        return 1;
     auto *content = static_cast<lw::Content *>(lw::arena_push(&a, sizeof(lw::Content), 16));
     lw::GameHost hosts[2];
     lw::Objects few; // the second run has a tiny cache, so it keeps loading and forgetting
     bool same =
-        content && lw::content_load(content, &a, o.game, scene.seed, o.cache, o.world_at) &&
+        content && lw::content_load(content, &a, o.game, scene.seed, o.cache, &jobs, o.world_at) &&
         lw::objects_create(&few, &a, &content->world, &content->kinds, scene.seed, 256, 65536) &&
         lw::host_open(&hosts[0], &a, o.library, &content->objects) &&
         lw::host_open(&hosts[1], &a, o.library, &few);
@@ -301,6 +310,9 @@ int replay(const Options &o) {
     }
     for (lw::GameHost &h : hosts)
         lw::host_close(&h);
+    if (content)
+        lw::objects_destroy(&content->objects);
+    lw::jobs_destroy(&jobs);
     lw::arena_destroy(&a);
     return same ? 0 : 1;
 }
@@ -340,6 +352,8 @@ bool parse(int argc, char **argv, Options *o) {
             o->frames = number;
         else if (!std::strcmp(k, "--vram-mib"))
             o->vram_mib = number;
+        else if (!std::strcmp(k, "--threads"))
+            o->threads = number;
         else if (!std::strcmp(k, "--timeout"))
             o->timeout_s = number;
         else if (!std::strcmp(k, "--size")) {
@@ -384,6 +398,7 @@ int main(int argc, char **argv) {
         "       lightwind run --game DIR [--scene FILE] [--camera NAME] [--gpu NAME] [--size WxH]\n"
         "           [--frames N] [--capture N,N] [--out DIR] [--cache DIR] [--measure]\n"
         "           [--validate] [--vram-mib N] [--timeout SECONDS] [--budget-scale X]\n"
+        "           [--threads N]      1 uses no others; 0, the default, uses every core\n"
         "           [--world-at X,Z]   moves the world, in cells of 64 m\n"
         "       lightwind replay --game DIR --library FILE [--frames TICKS] [--cache DIR]\n"
         "replay steps a game twice with the same made-up input, without a GPU, and\n"

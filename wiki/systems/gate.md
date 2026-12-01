@@ -18,7 +18,8 @@ so everything it runs must work headless.
   dev, asan and release with Vulkan validation, which counts as a failure if missing.
 - `tests/test_core.cpp` runs in all four builds.
 - `test_gpu` also runs in dev on every usable GPU in the machine.
-- One-line mutants of the core, positions and objects must each make a test fail.
+- The same frame and replay must come from 1, 2, 3 and all threads.
+- One-line mutants of the core, jobs, positions and objects, four at a time, must each make a test fail.
 - The source compiles for Windows with mingw. If the compiler is missing, the final line
   says SKIPPED.
 - Operating system headers appear only in platform files.
@@ -43,4 +44,4 @@ layers, and a Vulkan 1.3 GPU.
 
 ## Measured
 
-Incremental run with everything: about 4.5 minutes wall, on the [development machine](../hardware.md).
+Incremental run with everything: about 3 minutes wall, on the [development machine](../hardware.md).

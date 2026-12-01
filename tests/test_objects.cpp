@@ -1,5 +1,6 @@
 // The object store: what is found must not depend on what happens to be loaded.
 #include "content/content.h"
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -236,6 +237,94 @@ bool test_borders(Setup *s) {
     return true;
 }
 
+// Cells that arrive from other threads are the same cells, with changes applied, even when the
+// simulation got there first or changed something while they were being made.
+bool test_background(Setup *s) {
+    lw::Jobs jobs;
+    REQUIRE(lw::jobs_create(&jobs, &s->arena, 4));
+    lw::Objects o;
+    REQUIRE(lw::objects_create(&o, &s->arena, &s->world, &s->kinds, 9, 16384, 4096, &jobs));
+    REQUIRE(lw::objects_restore(&s->many, nullptr, 0, 0));
+    Random r;
+    const int32_t c0 = s->world.centre.cell[0];
+    for (int round = 0; round < 40; round++) {
+        for (int k = 0; k < 80; k++)
+            lw::objects_request(&o, c0 + static_cast<int32_t>(r.next() * 40) - 20,
+                                c0 + static_cast<int32_t>(r.next() * 40) - 20);
+        for (int k = 0; k < 10; k++) {
+            const lw::Position at = somewhere(s->world, &r, 2400);
+            const float a = r.next() * 6.28f, d[3] = {std::cos(a), -.1f, std::sin(a)};
+            const lw::Found x = lw::objects_ray(&o, at, d, 12, .1f),
+                            y = lw::objects_ray(&s->many, at, d, 12, .1f);
+            REQUIRE(x.id == y.id && x.distance == y.distance);
+            if (x.id && k % 2) {
+                const lw::Position to = lw::position_moved(at, 2, 0, 1);
+                REQUIRE(lw::objects_move(&o, x.id, to, still) &&
+                        lw::objects_move(&s->many, x.id, to, still));
+            }
+            lw::objects_collect(&o, 3);
+        }
+    }
+    lw::objects_destroy(&o);
+    // A cell that was loaded twice would give right answers and waste memory.
+    for (uint32_t i = 0; i < o.cell_count; i++)
+        for (uint32_t k = i + 1; o.cells[i].used && k < o.cell_count; k++)
+            REQUIRE(!o.cells[k].used || o.cells[i].x != o.cells[k].x ||
+                    o.cells[i].z != o.cells[k].z);
+    int32_t cells[200][2];
+    for (int k = 0; k < 200; k++) {
+        cells[k][0] = c0 - 20 + k % 40;
+        cells[k][1] = c0 - 20 + k / 40;
+    }
+    lw::objects_load_all(&o, cells, 200);
+    for (const auto &c : cells) {
+        REQUIRE(lw::objects_cell_loaded(&o, c[0], c[1]));
+        uint32_t x = lw::objects_cell(&o, c[0], c[1]), y = lw::objects_cell(&s->many, c[0], c[1]);
+        for (; x != lw::no_block && y != lw::no_block;
+             x = o.blocks[x].next, y = s->many.blocks[y].next)
+            REQUIRE(!std::memcmp(o.blocks[x].x, s->many.blocks[y].x, sizeof o.blocks[x].x) &&
+                    o.blocks[x].alive == s->many.blocks[y].alive);
+        REQUIRE(x == y);
+    }
+    REQUIRE(o.loose_count > 50 && o.loose_count == s->many.loose_count);
+    lw::jobs_destroy(&jobs);
+    return true;
+}
+
+std::atomic<bool> held;
+
+void hold(void *, uint32_t) {
+    while (held.load())
+        std::this_thread::yield();
+}
+
+// Closing must wait for cells that are still being made. The workers are kept busy, so that the
+// cell certainly is.
+bool test_closing_waits(Setup *s) {
+    lw::Jobs jobs;
+    REQUIRE(lw::jobs_create(&jobs, &s->arena, 3));
+    lw::Objects o;
+    REQUIRE(lw::objects_create(&o, &s->arena, &s->world, &s->kinds, 9, 256, 64, &jobs));
+    held.store(true);
+    lw::JobGroup busy;
+    for (uint32_t i = 0; i < 8; i++)
+        lw::jobs_add(&jobs, lw::JobKind::background, hold, nullptr, i, &busy);
+    const bool asked = lw::objects_request(&o, s->world.centre.cell[0], s->world.centre.cell[2]);
+    std::atomic<bool> closed{false};
+    std::thread closing([&] {
+        lw::objects_destroy(&o);
+        closed.store(true);
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    const bool early = closed.load();
+    held.store(false);
+    closing.join();
+    lw::jobs_wait(&jobs, &busy);
+    lw::jobs_destroy(&jobs);
+    REQUIRE(asked && !early);
+    return true;
+}
+
 bool test_rotation() {
     Random r;
     for (int n = 0; n < 1000; n++) {
@@ -266,6 +355,8 @@ int main() {
     ok = test_far_away(&near, &far) && ok;
     ok = test_ties(&near) && ok;
     ok = test_borders(&near) && ok;
+    ok = test_background(&near) && ok;
+    ok = test_closing_waits(&near) && ok;
     ok = test_bad_ids(&near) && ok;
     return ok ? 0 : 1;
 }
