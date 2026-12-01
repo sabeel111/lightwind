@@ -52,6 +52,8 @@ effects can be fully undone, and dependencies are declared.
 - The human holds the vision and judges feel.
 - Agents explore and build. Prototypes are disposable.
 - Measurements decide whether a technical claim is true.
+- Every feature ends with an optimization run: measure, find the main cost, try to
+  reduce it, and record before and after.
 - Every experiment states its question and what result would kill the idea.
 
 Only the project owner changes this file's meaning. Record each change as a
