@@ -97,12 +97,12 @@ endif()
 
 add_library(lw_engine STATIC engine/render/engine.cpp engine/render/png.cpp engine/content/content.cpp
     engine/content/scene.cpp engine/game/host.cpp engine/objects/objects.cpp engine/objects/shapes.cpp engine/physics/physics.cpp
-    engine/plugins/atmosphere.cpp engine/plugins/objects.cpp engine/plugins/terrain.cpp engine/plugins/tonemap.cpp)
+    engine/plugins/atmosphere.cpp engine/plugins/objects.cpp engine/plugins/parts.cpp engine/plugins/terrain.cpp engine/plugins/tonemap.cpp)
 target_link_libraries(lw_engine PUBLIC lw_gpu lw_world PRIVATE Jolt)
 foreach(name objects_cull sky_transmittance sky_multi sky_view sky_aerial tonemap terrain_shadow)
     lw_shader(lw_engine ${name} compute)
 endforeach()
-foreach(name sky_draw terrain objects_draw)
+foreach(name sky_draw terrain objects_draw parts)
     lw_shader(lw_engine ${name}_vs vertex)
     lw_shader(lw_engine ${name}_ps fragment)
 endforeach()

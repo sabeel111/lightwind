@@ -32,3 +32,7 @@ So the state can already be copied, compared and replayed. `lightwind replay` do
 
 Games: `first_light` (an island to fly over and walk) and `red_desert` (a glider), which
 exists to prove that a different game needs no engine change.
+
+**Parts.** `view` may also give up to 256 simple shapes, posed and colored, that the game draws
+itself with (`LwPart`). Nothing collides with them. First Light's robot (`robot.h`) is 40 or so,
+posed by arithmetic from how its body moves; it costs 0.02 ms of GPU time.

@@ -1,14 +1,11 @@
 # Looks at physics: a heap of stones falls, one is picked up, carried and thrown.
-42 0 0 D              # over to the bank
-30 0 0
-130 0 0 *G            # drop to the ground and walk
-30 0 4                # look down a little
+60 0 4                # look down a little
 1 0 0 *B              # twenty stones
 150 0 0
-1 -80 0
-10 0 0 W
+1 -140 0
+16 0 0 W
 1 0 0 *E
-70 0 -5
+70 0 -4
 40 8 0
 1 0 0 *F
 150 0 0

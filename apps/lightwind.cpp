@@ -183,10 +183,10 @@ int run_engine(const Options &o, const lw::Scene &scene, lw::Device *d, lw::Engi
         const uint32_t c = n * scene.camera_count / o.frames;
         const uint32_t local = n - (c * o.frames + scene.camera_count - 1) / scene.camera_count;
         lw::Camera camera = place(scene.cameras[c], w, static_cast<float>(local) / 60);
+        static LwView view;
         if (game) { // play it: one tick for each frame, as the script says
             const LwInput in = script ? script->at(n) : LwInput{};
             lw::host_tick(game, &in, 1);
-            LwView view;
             game->owed = 1.0 / LW_TICKS_PER_SECOND; // show the tick that was just made
             lw::host_view(game, 0, &view);
             camera.position = view.position;
@@ -195,6 +195,8 @@ int run_engine(const Options &o, const lw::Scene &scene, lw::Device *d, lw::Engi
             e->sun_elevation = view.sun_elevation;
             e->sun_azimuth = view.sun_azimuth;
             e->highlight = view.highlight;
+            e->parts = view.parts;
+            e->part_count = view.part_count;
             if (n % 60 == 0)
                 std::fprintf(stderr, "tick %u: %s\n", n, view.label);
         }

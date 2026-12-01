@@ -106,7 +106,9 @@ struct Engine {
     float seconds = 0;
     bool wait_for_loading = false; // never show a world that is still loading
     float between = 1;             // how far between the last two ticks to draw moving things
-    uint64_t highlight = 0;        // an object to light up
+    const LwPart *parts = nullptr; // what the game draws itself with
+    uint32_t part_count = 0;
+    uint64_t highlight = 0; // an object to light up
 };
 
 bool engine_create(Engine *e, Device *d, const Content *c, uint64_t vram_limit, uint32_t width,

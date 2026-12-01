@@ -9,6 +9,7 @@ Start here and follow only what the task needs.
 - [Vision](vision.md): what Lightwind should feel like, and what is still open
 - [Research](research.md): techniques we propose, and why
 - [Reference](../reference/INDEX.md): outside sources and notes; look here before searching the web
+- **[Next seven steps](plan-next.md): start here to continue the work**
 - **[Gaps](gaps.md): what is missing or wrong, and when to deal with it. Read before new work**
 - [Plan](plan.md): phases, agent interface and exit tests
 - [Checkpoint 1: First Light](checkpoints/1-first-light.md): the first world you can open

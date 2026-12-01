@@ -9,7 +9,7 @@ else
     game=first_light
 fi
 [[ -f games/$game/game.cpp ]] || { echo "no game named $game. There are: $(ls games | xargs)"; exit 2; }
-jobs=$(awk -v n="$(nproc)" '/MemAvailable/ {j = int($2 / 700000); print j < 1 ? 1 : j < n ? j : n}' /proc/meminfo)
+jobs=$(awk -v n="$(nproc)" '/MemAvailable/ {j = int($2 / 1500000); print j < 1 ? 1 : j < n ? j : n}' /proc/meminfo)
 cmake -S . -B build/release -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DLW_LTO=ON >/dev/null
 cmake --build build/release -j "$jobs" --target lightwind-view "game_$game"
 exec build/release/lightwind-view --game "games/$game" --library "build/release/games/$game.so" "$@"

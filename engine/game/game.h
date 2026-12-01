@@ -12,7 +12,8 @@
 extern "C" {
 #endif
 
-#define LW_GAME_VERSION 4
+#define LW_GAME_VERSION 5
+#define LW_MAX_PARTS 256
 #define LW_CELL_SIZE 64.0f
 #define LW_TICKS_PER_SECOND 60
 #define LW_MAX_PLAYERS 64
@@ -27,6 +28,7 @@ enum {
     LW_KEY_G = 10,
     LW_KEY_S = 22,
     LW_KEY_T = 23,
+    LW_KEY_V = 25,
     LW_KEY_W = 26,
     LW_KEY_SPACE = 44,
     LW_KEY_LEFT_BRACKET = 47,
@@ -132,12 +134,26 @@ typedef struct {
     int (*speed)(void *engine, uint64_t id, float velocity[3]);     // 0 if it is not moving
 } LwServices;
 
+// A simple shape that a game draws itself with: a body, a tool, a marker. It exists only in the
+// picture, and nothing collides with it.
+enum { LW_PART_ROCK, LW_PART_BOX, LW_PART_TUBE, LW_PART_BALL }; // a tube lies along x
+typedef struct {
+    LwPosition position; // of its middle
+    float rotation[4];   // a quaternion: x, y, z, w
+    float size[3];       // metres
+    float color[3];      // linear
+    float glow;          // light of its own, times its color
+    uint32_t shape;
+} LwPart;
+
 typedef struct {
     LwPosition position;
     float yaw, pitch;                 // radians; yaw 0 looks toward -z
     float sun_elevation, sun_azimuth; // radians
     uint64_t highlight;               // an object to light up, or 0
-    char label[64];                   // shown in the window's title
+    uint32_t part_count, unused;
+    LwPart parts[LW_MAX_PARTS];
+    char label[96]; // shown in the window's title
 } LwView;
 
 typedef struct {
