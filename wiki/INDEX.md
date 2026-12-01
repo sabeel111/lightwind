@@ -9,6 +9,7 @@ Start here and follow only what the task needs.
 - [Vision](vision.md): what Lightwind should feel like, and what is still open
 - [Research](research.md): techniques we propose, and why
 - [Reference](../reference/INDEX.md): outside sources and notes; look here before searching the web
+- **[Gaps](gaps.md): what is missing or wrong, and when to deal with it. Read before new work**
 - [Plan](plan.md): phases, agent interface and exit tests
 - [Checkpoint 1: First Light](checkpoints/1-first-light.md): the first world you can open
 - [Plan: jobs, then physics](plan-jobs-physics.md)
@@ -33,6 +34,7 @@ Start here and follow only what the task needs.
 - [0013 Jolt](decisions/0013-jolt.md): gameplay physics
 - [0014 Optimization runs](decisions/0014-optimization-run.md): every feature ends with one
 - [0015 Interactable world](decisions/0015-interactable-world.md)
+- [0016 Multiplayer is a later expansion](decisions/0016-multiplayer-later.md)
 
 **Systems**
 - [Core](systems/core.md): arenas, handles, safety limits, platform layer

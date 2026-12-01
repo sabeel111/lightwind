@@ -19,7 +19,8 @@ kinds when asked for, and forgotten by a clock hand when room is needed. A resul
 depend on the cache; `lightwind replay` gives its second run a tiny one to prove it.
 
 Blocks hold 32 objects of one cell, one array for each property; the GPU uses the same layout.
-Ids are made from cell and slot, so every machine agrees. Ties in distance go to the lower id.
+Ids are made from cell and slot, so machines agree if they generate the same world. That is
+unproven beyond one machine and compiler: see [gaps](../gaps.md). Ties in distance go to the lower id.
 Do not keep a pointer into a block while asking for another cell.
 
 Changing how cells are generated changes which object an id means: old saves break.

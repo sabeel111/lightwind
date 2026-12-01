@@ -22,7 +22,8 @@ away matches the world rendered at the centre.
 **Untouched objects are not stored.** Each 64 m cell is generated from the seed and a game's
 `objects.txt` whenever needed, into blocks of 64 objects laid out for SIMD and the GPU. Loaded
 cells are only a cache. **A touched object becomes loose:** one record in a list, which is all
-that is saved, compared or sent. Ids come from the cell and slot, so every machine agrees.
+that is saved, compared or sent. Ids come from the cell and slot, so that every machine can
+agree (unproven: see [gaps](gaps.md)).
 
 **Exit:**
 1. Loading, unloading and reloading gives the same objects, with changes kept.

@@ -1,7 +1,7 @@
 # Lightwind: instructions for coding agents
 
 Before any work, read [PHILOSOPHY.md](PHILOSOPHY.md) and
-[wiki/INDEX.md](wiki/INDEX.md), then only the wiki pages the task needs.
+[wiki/INDEX.md](wiki/INDEX.md) and [wiki/gaps.md](wiki/gaps.md), then only the wiki pages the task needs.
 
 A change is not finished until the wiki matches it:
 
