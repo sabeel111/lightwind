@@ -12,7 +12,8 @@ The owner expects the next generation of games to be connected.
 
 ## Decision
 
-The engine supports multiplayer. How many players, and by which method, is not decided.
+The engine supports multiplayer. The design target is 64 players. Networking is not built now; the engine
+leaves a way to add it easily. The method is not decided.
 
 ## Consequences
 

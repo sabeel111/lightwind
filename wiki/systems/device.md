@@ -6,7 +6,7 @@ related: [gate.md, ../hardware.md]
 ---
 # GPU device
 
-`src/gpu/device.h`, `src/gpu/device.cpp`.
+`engine/gpu/device.h`, `engine/gpu/device.cpp`.
 
 Devices without 64-bit shader integers and buffer addresses are not used. A device can
 be chosen by name.

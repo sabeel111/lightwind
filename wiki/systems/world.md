@@ -6,8 +6,8 @@ related: [rendering.md, ../checkpoints/1-first-light.md]
 ---
 # World generation
 
-`src/world/`. A 16,384 m island from a seed, deterministic, about 13 s here, cached in
-`build/world-SEED.lww`. Change `file_version` whenever generation changes.
+`engine/world/`. A world from a recipe and a seed, deterministic, about 13 s here, cached in
+`build/` by a hash of both. Recipes come from [games](games.md). Change `file_version` whenever generation changes.
 
 1. **Drain:** priority flood from the sea gives every cell a receiver and an order. A little
    chance when choosing the way down hides the grid's eight directions.

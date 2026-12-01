@@ -6,14 +6,14 @@ related: [world.md, device.md, ../checkpoints/1-first-light.md]
 ---
 # Engine and rendering
 
-**Engine** (`src/engine/engine.h`): two frames in flight, one bindless set, one pipeline
+**Engine** (`engine/render/engine.h`): two frames in flight, one bindless set, one pipeline
 layout with 128 bytes of push constants, GPU time per plugin. Shaders get one pointer to
 `Frame`, which mirrors `FrameData` and holds only vec4s so that layouts agree.
 
-**GPU memory** (`src/gpu/memory.h`): each resource is charged to the VRAM cap before it is
+**GPU memory** (`engine/gpu/memory.h`): each resource is charged to the VRAM cap before it is
 allocated, and leaks are reported at exit. One allocation per resource.
 
-**Plugins** (`src/plugins/`): `update` runs outside the scene pass and `draw` inside. Order
+**Plugins** (`engine/plugins/`): `update` runs outside the scene pass and `draw` inside. Order
 comes from declared reads and writes; a cycle is refused.
 
 | Plugin | Does |

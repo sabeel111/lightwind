@@ -9,7 +9,8 @@ agents as well as people.
 island with rivers, a sea and a physical sky, in a window or headless. There are no plants
 yet. See the [plan](wiki/plan.md).
 
-`./play` opens the world. The first time, it generates it.
+`./play` opens the first game and `./play red_desert` another. The first time, each generates
+its world. [Games](wiki/systems/games.md) are separate from the engine.
 
 - [Philosophy](PHILOSOPHY.md): what we value, in order
 - [Wiki](wiki/INDEX.md): vision, decisions, systems, experiments

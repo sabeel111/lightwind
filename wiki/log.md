@@ -2,6 +2,8 @@
 
 Newest first. One line per change: `- date | type | what happened, with link`.
 
+- 2026-12-01 | system | Separated engine and [games](systems/games.md), with a second game as proof: [result](plan-separation.md)
+- 2026-12-01 | decision | Jolt chosen for [gameplay physics](decisions/0013-jolt.md); 64 players is the design target in [0012](decisions/0012-multiplayer.md)
 - 2026-12-01 | decision | Accepted [engine first and its mark](decisions/0011-engine-first-ambition.md) and [multiplayer](decisions/0012-multiplayer.md)
 - 2026-12-01 | decision | Accepted [engine and game separation](decisions/0010-engine-game-separation.md); noted [principles](../reference/engine-principles.md) and [physics engines](../reference/physics.md)
 - 2026-12-01 | checkpoint | Reached [First Light](checkpoints/1-first-light.md): [world](systems/world.md), [rendering](systems/rendering.md), [commands](systems/commands.md)
