@@ -25,6 +25,8 @@ Start here and follow only what the task needs.
 - [0008 No outside contributions yet](decisions/0008-no-outside-contributions.md)
 - [0009 Platforms](decisions/0009-platforms.md): x86-64, Linux and Windows, weak to powerful
 - [0010 Engine and game are separate](decisions/0010-engine-game-separation.md): the engine knows how, the game says what
+- [0011 Engine first, and the mark](decisions/0011-engine-first-ambition.md): core before game features; the BlackSpace mark
+- [0012 Multiplayer](decisions/0012-multiplayer.md)
 
 **Systems**
 - [Core](systems/core.md): arenas, handles, safety limits, platform layer

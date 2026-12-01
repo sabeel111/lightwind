@@ -23,3 +23,21 @@ The cost of doubles in Jolt is unresolved: a machine summary gives both 5-10% an
 The [Horizon talk](https://gdcvault.com/play/1027560/Architecting-Jolt-Physics-for-Horizon)
 [Q] reports doubled simulation rate for less CPU time; its slides could not be read.
 No independent comparison of the two was found.
+
+## Other options, searched later the same day
+
+- **AVBD**, [paper](https://graphics.cs.utah.edu/research/projects/avbd/Augmented_VBD-SIGGRAPH25.pdf)
+  (Giles, Diaz, Yuksel, SIGGRAPH 2025) [Q]: a solver suited to GPUs that handles hard
+  constraints. A WebGPU port reports hundreds of thousands of bodies; another lists missing
+  continuous collision, sleeping and cross-device determinism. Paper not read.
+- PhysX, Havok, Rapier [Q]: only listicles were found. No trustworthy benchmark.
+
+## Networking and large worlds
+
+- [Fiedler](https://gafferongames.com/post/introduction_to_networked_physics) [Q]: lockstep
+  suits 2 to 4 players and needs determinism. Snapshots cost bandwidth and delay. State
+  synchronization sends input and state, and does not need perfect determinism.
+- [Godot documentation](https://docs.godotengine.org/en/stable/tutorials/physics/large_world_coordinates.html)
+  [Q]: doubles cost speed and memory; shifting the origin complicates multiplayer.
+- [Unreal](https://dev.epicgames.com/documentation/unreal-engine/large-world-coordinates-rendering-in-unreal-engine-5)
+  [Q]: pairs of floats on the GPU, and camera-relative positions.
