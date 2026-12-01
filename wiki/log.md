@@ -1,0 +1,15 @@
+# Log
+
+Newest first. One line per change: `- date | type | what happened, with link`.
+
+- 2026-12-01 | system | Phase 0 done: the [gate](systems/gate.md) and [GPU device](systems/device.md)
+- 2026-12-01 | decision | Accepted [Vulkan and Slang](decisions/0004-slang.md), [budget and safety](decisions/0005-budget-and-safety.md)
+- 2026-12-01 | docs | Drafted the [development plan](plan.md)
+- 2026-12-01 | decision | Accepted [agent-first and headless](decisions/0003-agent-first-headless.md)
+- 2026-12-01 | decision | Accepted [C++20](decisions/0002-cpp20.md)
+- 2026-12-01 | experiment | Planned the [forest](experiments/0001-forest.md); owner set the RTX 3050 as minimum hardware
+- 2026-12-01 | vision | Owner put natural biomes and forests first, destruction last, in [vision](vision.md)
+- 2026-12-01 | docs | Recorded GPU memory and Vulkan features in [hardware](hardware.md)
+- 2026-12-01 | vision | Owner set the open-world scope and memory-first focus in [vision](vision.md)
+- 2026-12-01 | decision | Accepted the [plugin architecture](decisions/0001-plugin-architecture.md)
+- 2026-12-01 | docs | Created the [philosophy](../PHILOSOPHY.md) and [wiki](INDEX.md)

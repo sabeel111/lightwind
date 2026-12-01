@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# The gate. A change is finished only when this passes.
+set -euo pipefail
+cd "$(dirname "$0")"
+unset DISPLAY WAYLAND_DISPLAY # everything here must work headless
+export ASAN_OPTIONS=protect_shadow_gap=0:detect_leaks=0 # both needed by GPU drivers
+log=build/check.log
+mkdir -p build
+
+fail() {
+    echo "FAIL  $1"
+    [[ -f $log ]] && tail -n 30 "$log"
+    exit 1
+}
+
+# step NAME COMMAND...: the command must succeed within five minutes.
+step() {
+    local name=$1
+    shift
+    timeout 300 "$@" >"$log" 2>&1 || fail "$name"
+    echo "ok    $name"
+}
+
+# caught NAME EVIDENCE COMMAND...: the command must fail, for the expected reason.
+caught() {
+    local name=$1 evidence=$2
+    shift 2
+    if timeout 300 "$@" >"$log" 2>&1; then fail "$name was not caught"; fi
+    grep -q -- "$evidence" "$log" || fail "$name failed without: $evidence"
+    echo "ok    caught $name"
+}
+
+configure() {
+    local name=$1
+    shift
+    step "configure $name" cmake -S . -B "build/$name" -G Ninja \
+        -DCMAKE_CXX_COMPILER=clang++ "$@"
+}
+
+links() {
+    local f l bad=0
+    while read -r f; do
+        while read -r l; do
+            [[ -e $(dirname "$f")/$l ]] || { echo "$f: broken link $l"; bad=1; }
+        done < <(grep -oP '\]\(\K[^)#]+' "$f" | grep -v '^http')
+    done < <(find . -name '*.md' -not -path './build/*')
+    return $bad
+}
+
+links >"$log" || fail "wiki links"
+echo "ok    wiki links"
+step "format" bash -c 'find src tests -name "*.h" -o -name "*.cpp" | xargs clang-format --dry-run -Werror'
+
+configure dev -DCMAKE_BUILD_TYPE=Debug
+configure asan -DCMAKE_BUILD_TYPE=Debug -DLW_SANITIZE=address,undefined
+configure tsan -DCMAKE_BUILD_TYPE=Debug -DLW_SANITIZE=thread
+configure release -DCMAKE_BUILD_TYPE=Release -DLW_LTO=ON
+for b in dev asan tsan release; do step "build $b" cmake --build "build/$b"; done
+
+for b in dev asan release; do step "gpu test $b" "build/$b/test_gpu"; done
+
+step "build planted bugs" cmake --build build/asan --target planted_memory planted_undefined
+step "build planted race" cmake --build build/tsan --target planted_race
+step "build planted validation" cmake --build build/dev --target planted_validation
+caught "memory error" "heap-use-after-free" build/asan/planted_memory
+caught "undefined behavior" "signed integer overflow" build/asan/planted_undefined
+caught "data race" "data race" build/tsan/planted_race
+caught "validation error" "VUID-VkBufferCreateInfo-size-00912" build/dev/planted_validation
+caught "compiler warning" "unused-variable" cmake --build build/dev --target planted_warning
+echo "PASS"
